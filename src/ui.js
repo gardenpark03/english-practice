@@ -40,7 +40,13 @@ const App = (() => {
     act: '<circle class="f" cx="8" cy="9.4" r="3.5"/><path class="f" d="M1.8 20.6a6.2 6.2 0 0 1 12.4 0z"/><path d="M14.4 3.2h5a2.2 2.2 0 0 1 2.2 2.2v2.8a2.2 2.2 0 0 1-2.2 2.2h-1.5l-2.6 2v-2"/>',
     choose: '<rect class="f" x="2.6" y="4.6" width="8.6" height="14.8" rx="2.8"/><rect x="12.8" y="4.6" width="8.6" height="14.8" rx="2.8"/>',
     around: '<circle class="f" cx="10.8" cy="16.6" r="3"/><path d="M3 18.4v-3.6a7.8 7.8 0 0 1 15.6 0v3.4M15.2 15.6l3.4 3.4 3.4-3.4"/>',
-    shot: '<rect x="2.6" y="4.4" width="18.8" height="15.2" rx="3.8"/><circle class="f" cx="8.2" cy="9.4" r="1.9"/><path d="M3.4 17.4l4.7-4.4 3.5 3.2 4-4.6 5 5.4"/>'
+    shot: '<rect x="2.6" y="4.4" width="18.8" height="15.2" rx="3.8"/><circle class="f" cx="8.2" cy="9.4" r="1.9"/><path d="M3.4 17.4l4.7-4.4 3.5 3.2 4-4.6 5 5.4"/>',
+    pod: '<circle class="f" cx="12" cy="9.8" r="2.7"/><path class="f" d="M10.4 14.6h3.2c.5 0 .8.4.7.9l-.8 5c-.1.5-.5.9-1 .9h-1c-.5 0-.9-.4-1-.9l-.8-5c-.1-.5.2-.9.7-.9z"/><path d="M7.7 14.2a6.1 6.1 0 1 1 8.6 0M5.2 17.2a10 10 0 1 1 13.6 0"/>',
+    quiz: '<rect x="3" y="3" width="18" height="18" rx="5.4"/><path d="M8 12.3l2.9 2.9L16.4 9"/>',
+    nod: '<path d="M6 3.8h12a3 3 0 0 1 3 3v7.6a3 3 0 0 1-3 3h-6.2L7.6 20.8v-3.4H6a3 3 0 0 1-3-3V6.8a3 3 0 0 1 3-3z"/><circle class="f" cx="9" cy="8.8" r=".5"/><circle class="f" cx="15" cy="8.8" r=".5"/><path d="M8.5 11.8c1.9 2.1 5.1 2.1 7 0"/>',
+    num: '<path d="M9.8 3.8L7.4 20.2M16.6 3.8l-2.4 16.4M4.6 9h15.8M3.6 15h15.8"/>',
+    back15: '<path d="M8.4 5.6a8.4 8.4 0 1 1-4 4.2"/><path class="f" d="M9.8 2.6v6L5 5.6z"/><text x="12.2" y="16" text-anchor="middle">15</text>',
+    on15: '<path d="M15.6 5.6a8.4 8.4 0 1 0 4 4.2"/><path class="f" d="M14.2 2.6v6L19 5.6z"/><text x="11.8" y="16" text-anchor="middle">15</text>'
   };
   const icon = (name, more = '') => `<svg class="icon ${more}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -186,7 +192,9 @@ const App = (() => {
     button: (label, to, { main, wide, off, pic, ...more } = {}) => `<button class="btn ${main ? 'main' : ''} ${wide ? 'wide' : ''}" data-do="${to}" ${data(more)} ${off ? 'disabled' : ''}>${pic ? icon(pic) : ''}${label}</button>`,
     link: (label, to, more = {}) => `<button class="link" data-do="${to}" ${data(more)}>${label}</button>`,
     // 연습으로 들어가는 어두운 판. tone 은 비출 빛이고, 누르면 이 판이 커져서 연습 화면이 된다
-    tile: (tone, title, text, label, to, { pic, ...more } = {}) => `<button class="tile" data-tone="${tone}" data-do="${to}" ${data(more)}><strong>${title}</strong><span>${text}</span><span class="btn main">${icon(pic)}${label}</span></button>`,
+    tile: (tone, title, text, label, to, { pic, art = '', ...more } = {}) => `<button class="tile" data-tone="${tone}" data-do="${to}" ${data(more)}>${art}<strong>${title}</strong><span>${text}</span><span class="btn main">${icon(pic)}${label}</span></button>`,
+    // 갈 곳 한 줄. 아이콘과 이름, 무엇인지. img 를 주면 오른쪽에 작은 그림이 붙는다
+    way: (pic, name, text, to, { img, en, ...more } = {}) => `<button class="way" data-do="${to}" ${data(more)}>${icon(pic)}<span class="what"><b>${name}</b><span class="sub" ${en ? 'lang="en"' : ''}>${esc(text)}</span></span>${img ? `<span class="thumb"><img src="${esc(img)}" alt=""></span>` : ''}</button>`,
     // 오늘 한 시간. 목표를 채우면 고리가 닫힌다
     gauge(tone, sec, goal) {
       const min = Math.floor(sec / 60), part = Math.min(100, sec / goal * 100);

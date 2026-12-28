@@ -27,6 +27,9 @@ const Speak = (() => {
     ${card.real.map(([en, ko]) => `<p lang="en">“${esc(spoken(en))}”</p>${ko ? `<p class="sub">${esc(ko)}</p>` : ''}`).join('')}
     <p class="sub">1990년대 초 미국 사람들의 전화 통화를 받아쓴 자료(Switchboard)예요. 말한 그대로라 문법이 어긋난 곳도 있고, 횟수에는 같은 말이 다른 뜻으로 쓰인 것도 들어 있어요.</p></details>`;
 
+  // 한국말을 그대로 옮기면 나오는 말. 통화 기록에 정말 없는지 세어 본 것은 그 수도 보여 준다
+  const trap = card => card.trap ? `<p class="trap"><span lang="en" class="odd">${esc(card.trap)}</span>${card.never ? `<span class="sub">원어민 통화 ${CALLS}건에 한 번도 안 나오는 말이에요</span>` : ''}</p>` : '';
+
   // ---------- 마이크 ----------
   // ready 누르면 시작, on 내가 말하는 중(누르면 끝), hear 상대가 말하는 중, busy 기다리는 중, off 쉬는 중
   const micView = (state, text, to = 'done') => asking && state !== 'off' ? orb('busy', '브라우저가 띄운 창에서 마이크를 허용해 주세요', to) : orb(state, text, to);
@@ -59,7 +62,9 @@ const Speak = (() => {
   const WAYS = [
     ['act', '상황극', () => Plays.next('act').name, 'go', 'act', 'act'],
     ['choose', '둘 중 하나', () => Plays.next('pick').ko, 'go', 'choose', 'pick'],
-    ['around', '돌려 말하기', () => Plays.three().map(w => w.ko).join(', '), 'go', 'around', 'word'],
+    ['around', '돌려 말하기', () => Plays.some('word').map(w => w.ko).join(', '), 'go', 'around', 'word'],
+    ['nod', '맞장구치기', () => '친구의 말 다섯 마디에 바로바로 받아쳐요.', 'go', 'nod', 'nod'],
+    ['num', '숫자 말하기', () => Plays.some('num').slice(0, 3).map(x => x.show).join(', '), 'go', 'num', 'num'],
     ['shot', '장면 보고 말하기', () => Plays.next('shot').ko, 'go', 'shot', 'shot'],
     ['twice', '이야기 두 번 하기', () => stories()[0], 'go', 'story', 'story'],
     ['ahead', '영상 멈추고 먼저 말하기', () => Listen.talkVideo().title, 'ahead', '', 'ahead'],
@@ -67,7 +72,7 @@ const Speak = (() => {
     ['korean', '한국어로 말해서 표현 만들기', () => '오늘 있었던 일을 원어민 표현 세 개로 바꿔 드려요.', 'go', 'korean']
   ];
   const PIC = { shot: () => Plays.still(Plays.next('shot')), ahead: () => Listen.thumb(Listen.talkVideo()) }; // 그림을 보고 하는 것은 그림도 보여 준다
-  const way = ([pic, name, what, to, where]) => `<button class="way" data-do="${to}" ${where ? `data-to="${where}"` : ''}>${icon(pic)}<span class="what"><b>${name}</b><span class="sub" ${pic === 'ahead' ? 'lang="en"' : ''}>${esc(what())}</span></span>${PIC[pic] ? `<span class="thumb"><img src="${PIC[pic]()}" alt=""></span>` : ''}</button>`;
+  const way = ([pic, name, what, to, where]) => App.way(pic, name, what(), to, { en: pic === 'ahead', ...(PIC[pic] ? { img: PIC[pic]() } : {}), ...(where ? { to: where } : {}) });
   // 오늘의 한 판. 날마다 다른 것이 맨 앞에 오고, 오늘 이미 한 것은 뒤로 간다
   function daily() {
     const day = P.dayOf(Date.now()), did = new Set(Store.events.filter(e => P.dayOf(e.at) === day).map(e => e.t === 'play' ? e.kind : e.t)), list = P.turn(WAYS.filter(w => w[5]), day);
@@ -89,20 +94,27 @@ const Speak = (() => {
   const extra = () => { const { review, fresh } = left(); return way(daily()[review.length || fresh.length ? 0 : 1]); };
   App.add('speak', {
     view: () => `<div class="head"><h1 tabindex="-1">말하기</h1>${App.gauge('speak', P.spent(Store.events, P.dayOf(Date.now())).speak, P.GOAL)}</div>
-      <div class="hub">${tile()}<div class="ways">${WAYS.map(w => way(w)).join('')}</div></div>`,
+      <div class="hub"><div class="side">${tile()}${App.way('mark', '표현 골라서 연습하기', `표현 ${Store.cards().length}개를 쓰임새와 분야로 나눠 두었어요.`, 'go', { to: 'book' })}</div><div class="ways">${WAYS.map(w => way(w)).join('')}</div></div>`,
     on: { ahead: Listen.ahead }
   });
 
   // ---------- 표현 연습 ----------
   // step: cue 상대 말 듣기 → say 말하기 → wait 받아쓰기 → look 견주기 → swap 자리 바꾸기 → (다시 cue …)
   let s = null;
+  let group = null; // 표현 화면에서 골라 온 묶음
+  // 골라 온 묶음에서 할 것: 안 배운 것 네 개까지. 모자라면 본 지 오래된 것을 덤으로 더한다. 덤은 다시 묻는 날을 바꾸지 않는다
+  function chosen(cards, state) {
+    const fresh = cards.filter(c => !state[c.id]).slice(0, P.NEW_PER_DAY), old = cards.filter(c => state[c.id]).sort((a, b) => state[a.id].last - state[b.id].last);
+    return { fresh, review: old.slice(0, P.NEW_PER_DAY - fresh.length) };
+  }
 
   function start() {
-    const state = P.progress(Store.events);
-    const { review, fresh } = P.today(Store.cards(), state, Date.now(), Store.topics());
+    const state = P.progress(Store.events), extra = !!group;
+    const { review, fresh } = group ? chosen(group, state) : P.today(Store.cards(), state, Date.now(), Store.topics());
     const count = Object.keys(state).length;
+    group = null;
     const list = [
-      ...review.map(card => ({ card, scene: P.nextScene(card, state[card.id]), fresh: false })),
+      ...review.map(card => ({ card, scene: P.nextScene(card, state[card.id]), fresh: false, extra })),
       // 새 표현은 먼저 말하고 배우기와 먼저 듣고 배우기를 번갈아 한다. 분야마다 고르게 나뉘도록 카드의 자리로 정한다
       ...fresh.map((card, i) => ({ card, scene: 0, fresh: true, arm: P.armFor(card.mine ? count + i : CARDS.cards.indexOf(card)) }))
     ];
@@ -163,7 +175,7 @@ const Speak = (() => {
   }
   // 첫 번 결과를 남기고 다음으로
   function finish() {
-    Store.add('say', { card: s.card.id, scene: s.scene, how: s.how, start: s.first ? s.first.start : null, text: s.first ? s.first.text : null, ...(s.fresh ? { new: true, arm: s.arm } : {}) });
+    Store.add('say', { card: s.card.id, scene: s.scene, how: s.how, start: s.first ? s.first.start : null, text: s.first ? s.first.text : null, ...(s.fresh ? { new: true, arm: s.arm } : s.extra ? { extra: true } : {}) });
     s.results.push({ card: s.card, how: s.how, fresh: s.fresh });
     s.first = null;
     next();
@@ -242,7 +254,7 @@ const Speak = (() => {
     }
   };
   // 배우는 표현과 뜻, 쓰임새, 유래
-  const about = card => `<p class="key"><strong lang="en">${esc(card.key)}</strong> ${esc(card.ko)}</p><p class="sub">${esc(card.note)}</p>${proof(card)}`;
+  const about = card => `<p class="key"><strong lang="en">${esc(card.key)}</strong> ${esc(card.ko)}</p>${trap(card)}<p class="sub">${esc(card.note)}</p>${proof(card)}`;
   const last = () => s.i === s.list.length - 1;
   const skip = () => `<div class="row">${link('모르겠어요', 'giveUp')}${s.showCue ? '' : link('상대 말 글로 보기', 'showCue')}</div>`;
   const situation = short => {
@@ -388,7 +400,7 @@ const Speak = (() => {
             <div class="pair"><p lang="en" class="line">${lit(c, c.scenes[0][2])}</p>${both(audio(c, 0, 'line'))}</div><p class="sub">${esc(c.note)}</p>${c.mine ? `<div class="row">${link('이 표현 빼기', 'drop', { card: c.id })}</div>` : ''}</details>`).join('')}</section>`;
       const pct = a => `${a.asked}개 가운데 ${a.good}개`;
       return `<div class="book"><header><h1 tabindex="-1">내 표현</h1>
-        <dl class="sum"><div><dt>배우는 중</dt><dd>${learning.length}</dd></div><div><dt>졸업</dt><dd>${done.length}</dd></div><div><dt>아직 안 배움</dt><dd>${cards.length - known.length}</dd></div></dl></header>
+        <dl class="sum"><div><dt>배우는 중</dt><dd>${learning.length}</dd></div><div><dt>졸업</dt><dd>${done.length}</dd></div><div><dt>아직 안 배움</dt><dd>${cards.length - known.length}</dd></div></dl>${link('표현 모두 보기', 'go', { to: 'book' })}</header>
         <div>${known.length ? '' : '<section class="card"><p>아직 배운 표현이 없어요. 표현 연습을 하면 여기에 쌓여요.</p></section>'}
         ${learning.length ? list(learning) : ''}
         ${done.length ? `<details class="gap"><summary>졸업한 표현 ${done.length}개</summary>${list(done)}</details>` : ''}
@@ -401,5 +413,5 @@ const Speak = (() => {
   });
 
   // 직접 만든 표현의 유래도 같은 모양으로 보여 주도록 다른 화면에 빌려준다
-  return { tile, extra, retell(video) { handed = video; App.show('story'); }, micView, openMic, calm, ring, lit, proof, both, MIC, timer: { begin() { since = Date.now(); sum = 0; }, lap, log: logTime } };
+  return { tile, extra, retell(video) { handed = video; App.show('story'); }, practice(cards) { group = cards; App.show('cards'); }, micView, openMic, calm, ring, lit, trap, proof, both, MIC, timer: { begin() { since = Date.now(); sum = 0; }, lap, log: logTime } };
 })();

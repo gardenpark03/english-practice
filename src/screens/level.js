@@ -121,9 +121,12 @@ const LevelScreens = (() => {
   });
 
   // ---------- 영상을 보고 난 느낌으로 단계 맞추기 ----------
-  // 단계를 고치고, 무엇이 달라졌는지 알려 주는 문장을 돌려준다
-  function feel(kind) {
+  // 단계를 고치고, 무엇이 달라졌는지 알려 주는 문장을 돌려준다. at 은 방금 듣거나 본 것의 단계다.
+  // 내 단계보다 어려운 것을 못 알아들었거나 쉬운 것을 알아들은 것은 당연하므로 단계를 바꾸지 않는다
+  function feel(kind, at = Store.level().level) {
     const now = Store.level();
+    if (at > now.level && kind !== 'most') return '기록했어요. 내 단계보다 어려운 것이라 단계는 그대로예요.';
+    if (at < now.level && kind === 'most') return '기록했어요. 내 단계보다 쉬운 것이라 단계는 그대로예요.';
     const next = afterVideo(now, kind);
     Store.add('level', { level: next.level, from: next.moved ? 'video' : now.from, run: next.run });
     if (next.moved > 0) return `${next.level}단계로 올렸어요.`;

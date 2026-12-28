@@ -52,9 +52,66 @@
   }
 
   // 돌려 말하기에서 쓰면 안 되는 말을 찾는다. 활용한 꼴(shake → shaking, plug → plugged, pay → paid)도 같은 말로 본다
-  const ODD = { light: 'lit', pay: 'paid', shake: 'shook|shaken', sing: 'sang|sung', sleep: 'slept|asleep|sleepy', sting: 'stung', tie: 'tying' };
+  const ODD = {
+    draw: 'drew|drawn', find: 'found', forget: 'forgot|forgotten', give: 'gave|given', hide: 'hid|hidden', life: 'lives', light: 'lit', pay: 'paid', seek: 'sought', shake: 'shook|shaken',
+    sing: 'sang|sung', sleep: 'slept|asleep|sleepy', stick: 'stuck', sting: 'stung', throw: 'threw|thrown', tie: 'tying', tooth: 'teeth'
+  };
   const forms = w => [w, w.endsWith('y') ? `${w.slice(0, -1)}(?:ys|ies|ied|ying|ier|iest)` : `${w.replace(/e$/, '')}(?:e|${w.replace(/e$/, '').at(-1)})?(?:s|es|d|ed|r|er|rs|ers|ing)`, ODD[w]].filter(Boolean).join('|');
   const slips = (ban, text) => [...text.matchAll(new RegExp(`\\b(?:${ban.map(forms).join('|')})\\b`, 'gi'))];
+
+  // ---------- 숫자 ----------
+  // 같은 수를 여러 가지로 적은 것을 한 모양으로 맞춘다. 받아쓰기는 twelve ninety-nine 을 $12.99, 12.99, 1299 어느 쪽으로도 적는다
+  //   digits("It's $12.99.") = digits('twelve ninety-nine') = '1299',  digits('a quarter to nine') = digits('8:45') = '845'
+  const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+  const TENS = 'zero ten twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+  const ORDER = { first: 1, second: 2, third: 3, fifth: 5, eighth: 8, ninth: 9, twelfth: 12 }; // 나머지는 끝의 th 를 떼면 된다
+  const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), MONTH = /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/;
+  const SCALE = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
+  // 낱말 하나가 뜻하는 수. 수가 아니면 null
+  function value(w) {
+    if (/^\d+(st|nd|rd|th)?s?$/.test(w)) return parseInt(w, 10);
+    const base = ORDER[w.replace(/s$/, '')] || w.replace(/tieths?$/, 'ty').replace(/(\w{2,})ths?$/, '$1');
+    if (typeof base === 'number') return base;
+    return base === 'oh' ? 0 : ONES.includes(base) ? ONES.indexOf(base) : TENS.indexOf(base) > 0 ? TENS.indexOf(base) * 10 : null;
+  }
+  function digits(text) {
+    let t = ` ${text.toLowerCase()} `.replace(/(\d),(?=\d{3})/g, '$1').replace(/(\d)\s*(k|m|bn?)\b/g, (_, n, u) => `${n} ${{ k: 'thousand', m: 'million', b: 'billion' }[u[0]]}`);
+    if (/[$£€]|\b(dollars?|bucks?)\b/.test(t)) t = t.replace(/\b0\.(\d\d)\b/g, '$1').replace(/(\d)\.(\d\d)\b/g, '$1 $2');
+    t = t.replace(/(\d)\.(\d)/g, '$1 point $2').replace(/\band a half\b/g, 'point five').replace(/[^a-z0-9 ]+/g, ' ').replace(/ +/g, ' ');
+    // 시각: half past seven 은 7 30, a quarter to nine 은 8 45
+    t = t.replace(/\b(?:a )?(quarter|half|(?:twenty|thirty|forty|fifty) (?:one|two|three|four|five|six|seven|eight|nine)|\w+)(?: minutes?)? (past|after|to|till|before) (\w+)\b/g, (all, m, how, h) => {
+      const min = m === 'quarter' ? 15 : m === 'half' ? 30 : m.split(' ').reduce((n, w) => value(w) === null ? NaN : n + value(w), 0), hour = value(h);
+      if (!(min > 0 && min < 60 && hour > 0 && hour < 13)) return all;
+      return /past|after/.test(how) ? `${hour} ${String(min).padStart(2, '0')}` : `${hour === 1 ? 12 : hour - 1} ${60 - min}`;
+    });
+    t = t.replace(/\bhalf a (?=thousand|million|billion)/g, '0 point 5 ').replace(/\b(a |one )?half\b/g, 'one 2').replace(/\bquarters?\b/g, '4').replace(/\ba (?=hundred|thousand|million|billion|third|4\b)/g, 'one ').replace(/\b(a )?dozen\b/g, '12');
+    // sum 은 천이나 백만까지 더한 값, part 는 지금 읽는 덩어리(0~999), dot 은 소수점 아래, was 는 바로 앞에 말로 읽은 수
+    const months = [], out = [];
+    let sum = 0, part = null, dot = null, was = null;
+    const flush = () => { if (part !== null || sum) out.push(sum + (part || 0) + (dot ? `.${dot}` : '')); sum = 0; part = dot = was = null; };
+    for (const w of t.trim().split(' ')) {
+      const n = value(w), said = !/^\d/.test(w);
+      if (w === 'and') continue;
+      if (MONTH.test(w)) { flush(); months.push(MONTHS.indexOf(w.slice(0, 3)) + 1); }
+      else if (w === 'point') { part = part || 0; dot = ''; }
+      else if (SCALE[w]) {
+        const x = Math.round(Number(`${part === null ? 1 : part}.${dot || 0}`) * SCALE[w]);
+        if (w === 'hundred') part = x; else { sum += x; part = null; }
+        dot = null;
+        was = SCALE[w];
+      } else if (n === null) flush();
+      else if (dot !== null && n < 10) dot += n;
+      else {
+        const joins = part === null ? sum > 0 && was >= 1e3 : was === 100 ? n < 100 : said && was >= 20 && was < 100 && was % 10 === 0 && n > 0 && n < 10;
+        if (!joins) flush();
+        if (/^0\d/.test(w)) { out.push(w); continue; }
+        part = (part || 0) + n;
+        was = said ? n : null;
+      }
+    }
+    flush();
+    return `${months.map(m => `${m}월`).join('')}${out.join('')}`;
+  }
 
   // 'good' 바로 나옴, 'slow' 나왔지만 늦음, 'miss' 그 표현이 안 나옴
   const judge = (card, heard) => !uses(card, heard.text) ? 'miss' : heard.start <= QUICK ? 'good' : 'slow';
@@ -63,6 +120,7 @@
   // 기록(events)을 처음부터 읽어 표현마다 어디까지 왔는지 계산한다
   //   { t: 'say', card, scene, new: true, arm, how }   새로 배움
   //   { t: 'say', card, scene, how }                    며칠 뒤 다시 물음
+  //   { t: 'say', card, scene, how, extra: true }       골라서 더 연습함. 다시 물을 날은 그대로 둔다
   function progress(events) {
     const all = {};
     for (const e of events) {
@@ -70,6 +128,7 @@
       if (e.t !== 'say') continue;
       const day = dayOf(e.at);
       const s = all[e.card];
+      if (e.extra) { if (s) Object.assign(s, { scene: e.scene, last: day }); continue; }
       if (e.new || !s) {
         if (!s) all[e.card] = { stage: 0, first: day, due: day + GAPS[0], scene: e.scene, arm: e.arm, how: e.how, last: day, done: false };
         continue;
@@ -90,10 +149,12 @@
   const weave = lists => Array.from({ length: Math.max(0, ...lists.map(l => l.length)) }, (_, i) => lists.filter(l => i < l.length).map(l => l[i])).flat();
   // n 번째부터 시작하도록 돌린다. 날짜를 넣으면 날마다 다른 것이 맨 앞에 온다. [1, 2, 3], 4 → [2, 3, 1]
   const turn = (list, n) => { const at = list.length ? n % list.length : 0; return [...list.slice(at), ...list.slice(0, at)]; };
-  // 표현, 이야깃거리, 놀이를 꺼낼 차례. 내가 만든 것이 맨 앞이고, 그다음은 어디서나 쓰는 것, 고른 분야, 그 밖의 분야를 하나씩 돌아간다
+  // 표현, 이야깃거리, 놀이를 꺼낼 차례. 내가 만든 것이 맨 앞이고, 그다음은 어디서나 쓰는 것, 고른 분야, 그 밖의 분야를 하나씩 돌아간다.
+  // 어디서나 쓰는 표현은 쓰임새(kind)를 돌아가며 꺼내서 맞장구, 구동사, 한국식 영어 바로잡기가 골고루 섞인다
   function order(items, topics) {
     const of = t => items.filter(x => !x.mine && x.topic === t), rest = [...new Set(items.map(x => x.topic))].filter(t => t && !topics.includes(t));
-    return [...items.filter(x => x.mine), ...weave([of(undefined), weave(topics.map(of)), weave(rest.map(of))])];
+    const every = of(undefined), general = weave([...new Set(every.map(x => x.kind))].map(k => every.filter(x => x.kind === k)));
+    return [...items.filter(x => x.mine), ...weave([general, weave(topics.map(of)), weave(rest.map(of))])];
   }
 
   // 오늘 할 표현. 다시 물을 것부터 하고, 새 표현은 하루에 네 개까지만
@@ -140,10 +201,10 @@
     const out = {};
     for (const e of events) {
       if (e.t === 'watch') out[e.video] = { ...out[e.video], pos: e.pos, last: e.at, sec: ((out[e.video] || {}).sec || 0) + e.sec, done: e.end || (out[e.video] || {}).done || false };
-      if (e.t === 'feel') out[e.video] = { pos: 0, sec: 0, ...out[e.video], last: e.at, done: true, feel: e.feel };
+      if (e.t === 'feel' && e.video) out[e.video] = { pos: 0, sec: 0, ...out[e.video], last: e.at, done: true, feel: e.feel };
     }
     return out;
   }
 
-  return { GAPS, NEW_PER_DAY, QUICK, GOAL, dayOf, plain, words, uses, compare, judge, slips, progress, weave, turn, order, today, nextScene, armFor, arms, spent, usd, watched };
+  return { GAPS, NEW_PER_DAY, QUICK, GOAL, dayOf, plain, words, digits, uses, compare, judge, slips, progress, weave, turn, order, today, nextScene, armFor, arms, spent, usd, watched };
 })());

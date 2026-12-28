@@ -1,5 +1,6 @@
 'use strict';
-// 듣기: 단계에 맞는 영상 고르기와 보기, 막힌 표현을 진짜 영상에서 듣기. 영상을 멈추고 먼저 말하는 연습은 ahead.js
+// 듣기: 영상, 팟캐스트, 대화, 퀴즈로 나뉜 화면과, 단계에 맞는 영상 고르기와 보기, 막힌 표현을 진짜 영상에서 듣기.
+// 팟캐스트는 pods.js, 대화는 duo.js, 퀴즈는 quiz.js, 영상을 멈추고 먼저 말하는 연습은 ahead.js
 const Listen = (() => {
   const { esc, button, link } = App;
   const P = Practice;
@@ -70,7 +71,10 @@ const Listen = (() => {
     ['영화와 음악', '좋아하는 작품 이야기는 영어로도 귀에 잘 들어와요.', v => v.topics.some(t => t === 'film' || t === 'music')],
     ['길게 한 편', '한 사람의 말을 오래 들으면 귀가 익어요.', v => v.minutes >= 15],
     ['동물이 나오는 영상', '눈앞에 보이는 것을 말해 줘서 모르는 낱말도 짐작할 수 있어요.', v => v.topics.includes('wild')],
-    ['한국이 나오는 영상', '아는 이야기라 말이 더 잘 들려요.', v => /korea|seoul/i.test(v.title)]
+    ['한국이 나오는 영상', '아는 이야기라 말이 더 잘 들려요.', v => /korea|seoul/i.test(v.title)],
+    ['손으로 만드는 사람들', '지금 하는 일을 말로 풀어 줘서 따라가기 쉬워요.', v => v.topics.includes('make')],
+    ['한 사람의 이야기', '살아온 이야기에는 자주 쓰는 말이 많이 나와요.', v => v.topics.includes('people')],
+    ['게임과 놀이', '규칙이나 화면을 알고 보면 말이 더 잘 들려요.', v => v.topics.includes('game')]
   ];
   function mix() {
     const w = seen(), now = level(), met = new Set(all.filter(v => w[v.id]).flatMap(v => v.topics)), far = v => Math.abs(v.level - now), day = P.dayOf(Date.now());
@@ -91,56 +95,66 @@ const Listen = (() => {
     return [...out.keys()].map(id => cards.find(c => c.id === id)).filter(Boolean).slice(-6);
   }
 
+  // ---------- 듣기의 갈래 ----------
+  // 갈래마다 파일이 따로 있고, 여기에 이름과 내용(view), 단추(on)를 넣는다. 고른 갈래는 앱을 닫을 때까지 간다
+  const parts = [], on = {};
+  let kind = 'video';
+  function part(id, name, view, does) { parts.push({ id, name, view }); Object.assign(on, does); }
+  const go = id => { kind = id; App.show('listen'); };
+
   // ---------- 영상 고르기 ----------
   // 분야 단추. 하나를 누르면 그 분야로 바뀐다
   const chips = (topics, now) => `<div class="chips" role="group" aria-label="분야">${topics.map(t => `<button data-do="focus" data-topic="${t}" aria-pressed="${t === now}">${TOPICS[t]}</button>`).join('')}</div>`;
   const aim = b => { focus = b.dataset.topic; App.render(); };
   let shown = null, editing = false; // 보고 있는 단계, 관심 분야를 고치는 중인가
+  function videos() {
+    const w = seen(), hard = stuck(), mine = Store.topics(), topic = focus || topicOf(pickNext());
+    const has = l => all.some(v => v.level === l && v.topics.includes(topic)), from = shown || level();
+    const n = [1, 2, 3, 4, 5].filter(has).sort((a, b) => Math.abs(a - from) - Math.abs(b - from))[0]; // 그 단계에 이 분야의 영상이 없으면 가장 가까운 단계를 보여 준다
+    const done = v => w[v.id] && w[v.id].done;
+    const item = (v, more = '', why = '') => `<button class="video ${done(v) ? 'done' : ''}" data-do="watch" data-id="${v.id}"><span class="thumb"><img src="${thumb(v)}" alt="" loading="lazy">${seenLine(v, w[v.id])}</span>
+      <b lang="en">${esc(v.title)}</b><span class="sub">${more}${done(v) ? '봤어요' : left(v, w[v.id])}</span>${why && `<span class="sub why">${esc(why)}</span>`}</button>`, today = mix();
+    // 채널마다 한 줄. 안 본 영상부터 보이고 옆으로 밀면 더 나온다
+    const own = c => { const list = all.filter(v => v.channel === c.channel && v.topics.includes(topic)); return [...list.filter(v => !done(v)), ...list.filter(done)]; };
+    const here = VIDEOS.filter(c => c.level === n).map(c => [c, own(c)]).filter(([, list]) => list.length);
+    const shelf = ([c, list]) => `<section class="shelf"><div class="head"><h2>${esc(c.channel)}</h2>${link(c.fresh ? '최근 소식 보기' : '최근 영상 보기', 'more', { channel: c.channel })}</div><p class="sub">${esc(c.why)}</p>
+        <div class="films">${list.map(v => item(v)).join('')}</div></section>`;
+    // 한두 편뿐인 채널이 여럿이면 한데 모은다. 소개는 영상 밑에 채널마다 한 번 적는다
+    let few = here.filter(([c, list]) => list.length < 3 && !c.fresh);
+    if (few.length < 2) few = [];
+    return `${today ? `<section class="shelf mix"><div class="head"><h2>오늘의 모음: ${today.name}</h2></div><p class="sub">${today.why}</p>
+        <div class="films">${today.videos.map(v => item(v, `${esc(v.channel)}, `)).join('')}</div></section>` : ''}
+      <div class="pick">${chips([...mine, ...Object.keys(TOPICS).filter(t => !mine.includes(t))], topic)}
+        <div class="seg" role="group" aria-label="단계">${[1, 2, 3, 4, 5].map(l => `<button data-do="level" data-level="${l}" aria-pressed="${l === n}" ${has(l) ? '' : 'disabled'}>${l}단계${l === level() ? '<span>내 단계</span>' : ''}</button>`).join('')}</div></div>
+      ${hard.length ? `<section class="card stuck"><h2>말하다 막힌 표현, 진짜 영상에서 듣기</h2><div class="chips">${hard.map(c => `<button data-do="scenes" data-card="${c.id}" lang="en">${esc(c.key)}</button>`).join('')}</div></section>` : ''}
+      ${here.filter(x => !few.includes(x)).map(shelf).join('')}
+      ${few.length ? `<section class="shelf few"><div class="head"><h2>여러 채널에서 한두 편씩</h2></div><p class="sub">영상 밑에 그 채널이 어떤 곳인지 적어 두었어요.</p>
+        <div class="films">${few.flatMap(([c, list]) => list.map((v, i) => item(v, `${esc(c.channel)}, `, i ? '' : c.why))).join('')}</div></section>` : ''}
+      <section class="card tune"><h2>나에게 맞추기</h2>
+        <div class="row">${link('레벨 테스트 다시 하기', 'go', { to: 'test' })}${link('내 단계 직접 고르기', 'go', { to: 'pick' })}</div>
+        <details ${editing ? 'open' : ''}><summary>관심 분야 바꾸기</summary><p class="sub">고른 분야의 영상과 표현, 이야깃거리가 먼저 나와요. 여러 개를 골라도 돼요.</p>
+          <div class="chips many" role="group" aria-label="관심 분야">${Object.entries(TOPICS).map(([t, name]) => `<button data-do="topic" data-topic="${t}" aria-pressed="${mine.includes(t)}">${name}</button>`).join('')}</div></details></section>
+      <p class="sub foot">자막 없이 보다가 놓치면 ‘못 들었어요’를 누르면 돼요. 거의 다 알아듣는 영상을 많이 보는 것이 가장 빨라요. 영상의 단계는 대부분 어림이라 보고 나서 고르는 느낌에 따라 맞춰 가요.<br>영상은 유튜브 재생기로 틀어요. ${TERMS}</p>`;
+  }
+  part('video', '영상', videos, {
+    level(b) { shown = Number(b.dataset.level); App.render(); },
+    focus: aim,
+    watch(b) { open(byId[b.dataset.id]); },
+    topic(b) {
+      const mine = Store.topics(), t = b.dataset.topic;
+      Store.add('topics', { on: Object.keys(TOPICS).filter(k => k === t ? !mine.includes(k) : mine.includes(k)) });
+      editing = true;
+      App.render();
+    },
+    more(b) { recent(VIDEOS.find(c => c.channel === b.dataset.channel)); },
+    scenes(b) { scene = Store.cards().find(c => c.id === b.dataset.card); App.show('scenes'); }
+  });
+
   App.add('listen', {
     enter(back) { if (!back) { shown = level(); editing = false; App.render(); } },
-    view() {
-      const w = seen(), hard = stuck(), on = Store.topics(), topic = focus || topicOf(pickNext());
-      const has = l => all.some(v => v.level === l && v.topics.includes(topic)), from = shown || level();
-      const n = [1, 2, 3, 4, 5].filter(has).sort((a, b) => Math.abs(a - from) - Math.abs(b - from))[0]; // 그 단계에 이 분야의 영상이 없으면 가장 가까운 단계를 보여 준다
-      const done = v => w[v.id] && w[v.id].done;
-      const item = (v, more = '', why = '') => `<button class="video ${done(v) ? 'done' : ''}" data-do="watch" data-id="${v.id}"><span class="thumb"><img src="${thumb(v)}" alt="" loading="lazy">${seenLine(v, w[v.id])}</span>
-        <b lang="en">${esc(v.title)}</b><span class="sub">${more}${done(v) ? '봤어요' : left(v, w[v.id])}</span>${why && `<span class="sub why">${esc(why)}</span>`}</button>`, today = mix();
-      // 채널마다 한 줄. 안 본 영상부터 보이고 옆으로 밀면 더 나온다
-      const own = c => { const list = all.filter(v => v.channel === c.channel && v.topics.includes(topic)); return [...list.filter(v => !done(v)), ...list.filter(done)]; };
-      const here = VIDEOS.filter(c => c.level === n).map(c => [c, own(c)]).filter(([, list]) => list.length);
-      const shelf = ([c, list]) => `<section class="shelf"><div class="head"><h2>${esc(c.channel)}</h2>${link(c.fresh ? '최근 소식 보기' : '최근 영상 보기', 'more', { channel: c.channel })}</div><p class="sub">${esc(c.why)}</p>
-          <div class="films">${list.map(v => item(v)).join('')}</div></section>`;
-      // 한두 편뿐인 채널이 여럿이면 한데 모은다. 소개는 영상 밑에 채널마다 한 번 적는다
-      let few = here.filter(([c, list]) => list.length < 3 && !c.fresh);
-      if (few.length < 2) few = [];
-      return `<h1 tabindex="-1">듣기</h1>
-        ${today ? `<section class="shelf mix"><div class="head"><h2>오늘의 모음: ${today.name}</h2></div><p class="sub">${today.why}</p>
-          <div class="films">${today.videos.map(v => item(v, `${esc(v.channel)}, `)).join('')}</div></section>` : ''}
-        <div class="pick">${chips([...on, ...Object.keys(TOPICS).filter(t => !on.includes(t))], topic)}
-          <div class="seg" role="group" aria-label="단계">${[1, 2, 3, 4, 5].map(l => `<button data-do="level" data-level="${l}" aria-pressed="${l === n}" ${has(l) ? '' : 'disabled'}>${l}단계${l === level() ? '<span>내 단계</span>' : ''}</button>`).join('')}</div></div>
-        ${hard.length ? `<section class="card stuck"><h2>말하다 막힌 표현, 진짜 영상에서 듣기</h2><div class="chips">${hard.map(c => `<button data-do="scenes" data-card="${c.id}" lang="en">${esc(c.key)}</button>`).join('')}</div></section>` : ''}
-        ${here.filter(x => !few.includes(x)).map(shelf).join('')}
-        ${few.length ? `<section class="shelf few"><div class="head"><h2>여러 채널에서 한두 편씩</h2></div><p class="sub">영상 밑에 그 채널이 어떤 곳인지 적어 두었어요.</p>
-          <div class="films">${few.flatMap(([c, list]) => list.map((v, i) => item(v, `${esc(c.channel)}, `, i ? '' : c.why))).join('')}</div></section>` : ''}
-        <section class="card tune"><h2>나에게 맞추기</h2>
-          <div class="row">${link('레벨 테스트 다시 하기', 'go', { to: 'test' })}${link('내 단계 직접 고르기', 'go', { to: 'pick' })}</div>
-          <details ${editing ? 'open' : ''}><summary>관심 분야 바꾸기</summary><p class="sub">고른 분야의 영상과 표현, 이야깃거리가 먼저 나와요. 여러 개를 골라도 돼요.</p>
-            <div class="chips many" role="group" aria-label="관심 분야">${Object.entries(TOPICS).map(([t, name]) => `<button data-do="topic" data-topic="${t}" aria-pressed="${on.includes(t)}">${name}</button>`).join('')}</div></details></section>
-        <p class="sub foot">자막 없이 보다가 놓치면 ‘못 들었어요’를 누르면 돼요. 거의 다 알아듣는 영상을 많이 보는 것이 가장 빨라요. 영상의 단계는 대부분 어림이라 보고 나서 고르는 느낌에 따라 맞춰 가요.<br>영상은 유튜브 재생기로 틀어요. ${TERMS}</p>`;
-    },
-    on: {
-      level(b) { shown = Number(b.dataset.level); App.render(); },
-      focus: aim,
-      watch(b) { open(byId[b.dataset.id]); },
-      topic(b) {
-        const on = Store.topics(), t = b.dataset.topic;
-        Store.add('topics', { on: Object.keys(TOPICS).filter(k => k === t ? !on.includes(k) : on.includes(k)) });
-        editing = true;
-        App.render();
-      },
-      more(b) { recent(VIDEOS.find(c => c.channel === b.dataset.channel)); },
-      scenes(b) { scene = Store.cards().find(c => c.id === b.dataset.card); App.show('scenes'); }
-    }
+    view: () => `<h1 tabindex="-1">듣기</h1>
+      <div class="seg kinds" role="group" aria-label="들을 것">${parts.map(p => `<button data-do="kind" data-kind="${p.id}" aria-pressed="${p.id === kind}">${p.name}</button>`).join('')}</div>${parts.find(p => p.id === kind).view()}`,
+    on: Object.assign(on, { kind(b) { kind = b.dataset.kind; App.render(); } })
   });
 
   // ---------- 영상 보기 ----------
@@ -354,7 +368,7 @@ const Listen = (() => {
         if (player.pauseVideo) player.pauseVideo();
         const lost = Store.events.filter(e => e.t === 'lost' && e.video === v.id).length;
         Store.add('feel', { video: v.id, feel: b.dataset.feel });
-        state.feel = (Store.level() ? LevelScreens.feel(b.dataset.feel) : '기록했어요.') + (lost ? ` 이 영상에서 ${lost}번 놓쳤어요.` : '');
+        state.feel = (Store.level() ? LevelScreens.feel(b.dataset.feel, v.level) : '기록했어요.') + (lost ? ` 이 영상에서 ${lost}번 놓쳤어요.` : '');
         paint();
       }
     }
@@ -421,5 +435,5 @@ const Listen = (() => {
     return all.filter(v => w[v.id] && w[v.id].sec >= 120 && day - P.dayOf(w[v.id].last) <= 1).sort((a, b) => w[b.id].last - w[a.id].last)[0];
   }
 
-  return { pickNext, start: id => open(byId[id]), ahead: () => open(pickTalk(), true), talkVideo: pickTalk, news, recent, lately, topicOf, other, chips, aim, thumb, poster, seenLine, left, seen, level };
+  return { part, go, pickNext, start: id => open(byId[id]), ahead: () => open(pickTalk(), true), talkVideo: pickTalk, news, recent, lately, topicOf, other, chips, aim, thumb, poster, seenLine, left, seen, level };
 })();

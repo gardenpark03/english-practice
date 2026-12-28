@@ -8,7 +8,7 @@
   const first = () => `<h1 tabindex="-1">먼저 듣기 수준을 정해요</h1>
     <p class="sub lead">정한 단계에 맞춰 쉬운 영상부터 골라 드려요.</p>
     <div class="first">${tile('listen', '레벨 테스트', '영어를 듣고 뜻을 골라요. 3분쯤 걸려요. 모르면 찍지 말고 ‘잘 모르겠어요’를 눌러 주세요.', '소리를 켜고 시작하기', 'go', { pic: 'ears', to: 'test' })}
-      <section class="card"><h2>직접 고르기</h2><p class="sub">단계마다 예시를 들어 보고 골라요.</p><div class="row">${button('예시 들어 보기', 'go', { to: 'pick' })}</div></section></div>${Store.online || FILE ? '' : Pocket.note}`;
+      <section class="card"><h2>직접 고르기</h2><p class="sub">단계마다 예시를 들어 보고 골라요.</p><div class="row">${button('예시 들어 보기', 'go', { to: 'pick' })}</div></section></div>${Store.online || FILE ? '' : Pocket.note()}`;
   const today = () => new Date(Date.now() - 4 * 36e5).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' }); // 기록처럼 새벽 4시에 날이 바뀐다
 
   function listening(sec) {
@@ -20,17 +20,23 @@
   }
   function speaking(sec) {
     return Store.online ? `<section class="part"><div class="head"><h2>말하기</h2>${App.gauge('speak', sec, P.GOAL)}</div>${Speak.tile()}${Speak.extra()}</section>`
-      : `<section class="part"><div class="head"><h2>표현 듣기</h2></div>${Pocket.tile()}</section>`;
+      : `<section class="part"><div class="head"><h2>표현 듣기</h2></div>${Pocket.tile()}</section><section class="part"><div class="head"><h2>더 듣기</h2></div><div class="ways">${MORE.map(([id, pic, name, what]) => App.way(pic, name, what(), 'part', { id })).join('')}</div></section>`;
   }
+  // 듣기의 다른 갈래로 바로 가는 길. 노트북에서는 날짜 옆에 한 줄로, 휴대폰에서는 아래에 하나씩 놓는다
+  const MORE = [
+    ['pod', 'pod', '팟캐스트', () => Pods.line()],
+    ['duo', 'talk', '대화', () => { const d = Duo.next(); return `${d.name}. ${d.ko}`; }],
+    ['quiz', 'quiz', '퀴즈', () => { const q = Quiz.today(); return `${q.name}. ${q.about}`; }]
+  ];
 
   App.add('home', {
     alone: () => !Store.level(),
     view() {
       if (!Store.level()) return first() + (FILE ? fileNote : '');
       const { listen, speak } = P.spent(Store.events, P.dayOf(Date.now()));
-      return `<h1 tabindex="-1">${today()}</h1>${FILE ? fileNote : `<div class="today">${listening(listen)}${speaking(speak)}</div>`}`;
+      return `<div class="head"><h1 tabindex="-1">${today()}</h1>${Store.online ? `<div class="row more">${MORE.map(([id, pic, name]) => `<button class="link" data-do="part" data-id="${id}">${icon(pic)}${name}</button>`).join('')}</div>` : ''}</div>${FILE ? fileNote : `<div class="today">${listening(listen)}${speaking(speak)}</div>`}`;
     },
-    on: { watch(b) { Listen.start(b.dataset.id); }, ahead: Listen.ahead, focus: Listen.aim, hear: Pocket.hear, news() { Listen.recent(Listen.news().channel); } }
+    on: { watch(b) { Listen.start(b.dataset.id); }, ahead: Listen.ahead, focus: Listen.aim, hear: Pocket.hear, part(b) { Listen.go(b.dataset.id); }, news() { Listen.recent(Listen.news().channel); } }
   });
   const fileNote = '<section class="card gap"><h2>‘영어 연습’으로 열어 주세요</h2><p>지금은 파일만 열려 있어서 영상과 말하기를 쓸 수 없어요. 바탕 화면의 영어 폴더에서 ‘영어 연습’을 두 번 누르면 모두 쓸 수 있어요.</p></section>';
 
