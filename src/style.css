@@ -235,7 +235,8 @@ details[open] > summary::before { rotate: 45deg; }
 .video b { font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .video .sub { font-size: 13px; }
 .video .why { margin-top: 6px; line-height: 1.5; }
-.video.done { opacity: .5; }
+.video.done .thumb img { opacity: .5; }
+.video.done b, .ep.done b { color: var(--sub); } /* 본 것은 물러나되 글자는 읽혀야 한다 */
 
 /* ---------- 듣기의 갈래: 팟캐스트, 대화, 퀴즈 ---------- */
 .kinds { margin-top: 22px; }
@@ -264,7 +265,6 @@ details[open] > summary::before { rotate: 45deg; }
 .ep b { display: block; line-height: 1.35; }
 .ep .sub { display: block; font-size: 14px; }
 .ep > .icon { width: 18px; height: 18px; color: var(--sub); }
-.ep.done > span:first-child { opacity: .56; }
 .shelf .list { margin-top: 14px; }
 @media (hover: hover) { .show:hover .cover { transform: scale(1.04); } .ep:hover b { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; } }
 
