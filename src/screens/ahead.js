@@ -10,8 +10,8 @@ const Ahead = (() => {
   const ENDED = 0, PLAYING = 1, PAUSED = 2; // 유튜브 재생기의 상태 번호
 
   // player() 지금 재생기, paint() 화면 다시 그리기, video() 보고 있는 영상 주소, quit() 그냥 보기로 돌아가기,
-  // text() 영어 자막이 켜져 있는가, captions(켜기, 자리) 자막을 바꾸고 그 자리부터 다시 틀기
-  function start({ player, paint, video, quit, text: reading, captions }) {
+  // title() 영상 제목(받아쓰기에 귀띔한다), text() 영어 자막이 켜져 있는가, captions(켜기, 자리) 자막을 바꾸고 그 자리부터 다시 틀기
+  function start({ player, paint, video, quit, text: reading, captions, title = () => '' }) {
     let n = 1, step = 'hear', since = Date.now(), run = 0; // run: 단계가 바뀔 때마다 올라간다. 앞 단계에서 늦게 도착한 일을 버릴 때 쓴다
     let from = 0, to = 0, until = null, armed = false;     // 따라 말할 대목과, 저절로 멈출 자리
     let first = null, copy = null, take = null, open = false, trouble = null, over = false; // over: 영상이 끝까지 나왔다
@@ -93,7 +93,7 @@ const Ahead = (() => {
       const said = { text: '', url: null, state: rec.spoke ? 'wait' : 'quiet' };
       if (rec.spoke) {
         said.url = Mic.url(rec);
-        Mic.hear(rec).then(h => { said.text = h.text; said.state = h.text ? 'ok' : 'quiet'; }, () => { said.state = 'fail'; }).then(paint);
+        Mic.hear(rec, { before: title() }).then(h => { said.text = h.text; said.state = h.text ? 'ok' : 'quiet'; }, () => { said.state = 'fail'; }).then(paint);
       }
       return said;
     }

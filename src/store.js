@@ -62,7 +62,8 @@ const Store = (() => {
   const topics = () => chosen = chosen || (last('topics') || { on: ['fit', 'ai', 'dev'] }).on;
   // 직접 만든 표현은 기록에서 꺼낸다. 새로 만든 것을 먼저 배운다
   function cards() {
-    const gone = new Set(events.filter(e => e.t === 'drop').map(e => e.card));
+    const gone = new Set();
+    for (const e of events) if (e.t === 'drop') { if (e.back) gone.delete(e.card); else gone.add(e.card); } // back 은 뺀 것을 되돌린 것이다
     const mine = events.filter(e => e.t === 'card').map(e => ({ ...e.card, id: e.id, mine: true }));
     return [...mine, ...CARDS.cards].filter(c => !gone.has(c.id));
   }
@@ -76,8 +77,11 @@ const Store = (() => {
     return out;
   }
 
+  // 화면에서 난 잘못을 서버에 적어 둔다. 휴대폰에는 적을 곳이 없다
+  function oops(screen, why) { if (online) fetch('api/oops', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ screen, why }), keepalive: true }).catch(() => {}); }
+
   return {
-    load, add, level, topics, cards, post, alive,
+    load, add, level, topics, cards, post, alive, oops,
     get events() { return events; },
     get online() { return online; }
   };

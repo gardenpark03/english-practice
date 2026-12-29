@@ -14,9 +14,9 @@ const Speak = (() => {
   const both = a => `<span class="ears">${play(a.clip, a)}${button('느리게', 'clip', { clip: `${a.clip}?slow`, src: a.src || `audio/${a.clip}.m4a`, rate: 0.75, label: '느리게 듣기' })}</span>`;
 
   // 핵심 표현에 색을 입힌다. 활용한 꼴(ran, running)도 찾도록 카드의 규칙을 쓴다
+  const spot = (card, text) => (card.find ? new RegExp(card.find.source, 'i') : new RegExp(card.look[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s,]+'), 'i')).exec(text.replace(/’/g, "'"));
   function lit(card, text) {
-    const rule = card.find ? new RegExp(card.find.source, 'i') : new RegExp(card.look[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s,]+'), 'i');
-    const found = rule.exec(text.replace(/’/g, "'"));
+    const found = spot(card, text);
     return found ? `${esc(text.slice(0, found.index))}<mark>${esc(text.slice(found.index, found.index + found[0].length))}</mark>${esc(text.slice(found.index + found[0].length))}` : esc(text);
   }
   const spoken = t => (t[0].toUpperCase() + t.slice(1)).replace(/\bi\b/g, 'I'); // 받아쓰기에는 대문자가 없다
@@ -30,17 +30,28 @@ const Speak = (() => {
   // 한국말을 그대로 옮기면 나오는 말. 통화 기록에 정말 없는지 세어 본 것은 그 수도 보여 준다
   const trap = card => card.trap ? `<p class="trap"><span lang="en" class="odd">${esc(card.trap)}</span>${card.never ? `<span class="sub">원어민 통화 ${CALLS}건에 한 번도 안 나오는 말이에요</span>` : ''}</p>` : '';
 
+  // 받아쓰기에 알려 줄 것: 하려던 문장과 그 안의 핵심 표현. 표현이 안 들렸으면 이 문장을 떠올리며 한 번 더 듣는다
+  const aim = (card, scene) => { const [, before, want] = card.scenes[scene], key = spot(card, want); return { before, want, key: key ? key[0] : card.look[0] }; };
+  // 다 말한 것으로 볼 때까지 조용히 기다릴 시간(초). 배우는 표현이 나왔으면 바로 넘어가고, 다른 말로 끝맺었으면 조금 더 기다린다
+  const soon = card => h => !P.whole(h.text) ? 0 : P.uses(card, h.text) ? 0.9 : 1.9;
+
   // ---------- 마이크 ----------
   // ready 누르면 시작, on 내가 말하는 중(누르면 끝), hear 상대가 말하는 중, busy 기다리는 중, off 쉬는 중
-  const micView = (state, text, to = 'done') => asking && state !== 'off' ? orb('busy', '브라우저가 띄운 창에서 마이크를 허용해 주세요', to) : orb(state, text, to);
+  const micView = (state, text, to = 'done') => asking && state !== 'off' ? orb('busy', asking === 'prompt' ? '브라우저가 띄운 창에서 마이크를 허용해 주세요' : '마이크를 켜는 중이에요', to) : orb(state, text, to);
+  const FAINT = '<p class="sub">소리가 흐려서 잘못 받아썼을 수 있어요. 조용한 곳에서는 더 잘 알아들어요.</p>';
+  const WAIT = '받아쓰는 중이에요<small class="late">처음 한 번은 준비하느라 10초쯤 걸릴 수 있어요</small>';
   const orb = (state, text, to) => `<div class="mic ${state}"><button class="dot" data-do="${to}" aria-label="${state === 'ready' ? '말하기 시작' : '다 말했어요'}" ${state === 'on' || state === 'ready' ? '' : 'disabled'}><i></i>${icon(state === 'hear' ? 'wave' : 'mic')}</button><p role="status">${text}</p></div>`;
   // 마이크를 켠다. 처음에는 브라우저가 써도 되는지 물어보므로, 답을 기다리는 동안 화면도 그것을 알려 주고 조명을 끈다
   let asking = false;
   async function openMic() {
     // 영상 화면은 다시 그리면 재생기가 처음으로 돌아가서 건드리지 않는다
     const tell = on => { asking = on; if (App.screen !== 'watch') App.render(); };
-    const slow = setTimeout(tell, 400, true);
-    try { await Mic.open(); } finally { clearTimeout(slow); if (asking) tell(false); }
+    let done = false;
+    const slow = setTimeout(async () => { // 이미 허용했으면 컴퓨터가 바빠서 늦는 것이다
+      const how = await navigator.permissions.query({ name: 'microphone' }).then(p => p.state, () => 'prompt');
+      if (!done) tell(how);
+    }, 400);
+    try { await Mic.open(); } finally { done = true; clearTimeout(slow); if (asking) tell(false); }
   }
   const calm = tone => asking ? 'rest' : tone;
   // 목소리가 커지면 마이크의 빛과 아래쪽 조명이 같이 밝아진다
@@ -93,6 +104,7 @@ const Speak = (() => {
   // 첫 화면에서 판 아래에 놓는 것. 판이 이미 오늘의 한 판이면 그다음 것을 놓는다
   const extra = () => { const { review, fresh } = left(); return way(daily()[review.length || fresh.length ? 0 : 1]); };
   App.add('speak', {
+    enter() { if (Store.online) Store.post('api/warm', {}).catch(() => {}); App.render(); }, // 고르는 동안 받아쓰기를 준비해 둔다
     view: () => `<div class="head"><h1 tabindex="-1">말하기</h1>${App.gauge('speak', P.spent(Store.events, P.dayOf(Date.now())).speak, P.GOAL)}</div>
       <div class="hub"><div class="side">${tile()}${App.way('mark', '표현 골라서 연습하기', `표현 ${Store.cards().length}개를 쓰임새와 분야로 나눠 두었어요.`, 'go', { to: 'book' })}</div><div class="ways">${WAYS.map(w => way(w)).join('')}</div></div>`,
     on: { ahead: Listen.ahead }
@@ -124,7 +136,7 @@ const Speak = (() => {
   function next() {
     if (s.i >= 0) logTime('cards');
     s.i++;
-    Object.assign(s, { ...s.list[s.i], round: 1, how: null, heard: null, trouble: null, rec: null, showCue: false });
+    Object.assign(s, { ...s.list[s.i], round: 1, how: null, heard: null, first: null, saved: false, trouble: null, rec: null, showCue: false });
     if (s.i >= s.list.length) { s.step = 'end'; Mic.close(); return App.render(true); }
     since = Date.now();
     if (s.arm === 'hear') { s.step = 'meet'; App.render(true); return meet(); }
@@ -151,7 +163,8 @@ const Speak = (() => {
     if (!still(me, 'cue')) return;
     if (how !== 'ended') { s.trouble = 'sound'; return App.render(); }
     s.step = 'say';
-    s.take = Mic.record({ onLevel: ring });
+    const about = aim(s.card, s.scene);
+    s.take = Mic.record({ hush: 3.2, onLevel: ring, ask: about, enough: soon(s.card) });
     App.render();
     const rec = await s.take.done;
     if (!rec || !still(me, 'say')) return;
@@ -160,7 +173,7 @@ const Speak = (() => {
     s.rec = Mic.url(rec);
     App.render();
     let heard;
-    try { heard = await Mic.hear(rec); } catch (e) { if (still(me, 'wait')) { s.step = 'cue'; s.trouble = e.message; App.render(); } return; }
+    try { heard = await Mic.hear(rec, about); } catch (e) { if (still(me, 'wait')) { s.step = 'cue'; s.trouble = e.message; App.render(); } return; }
     if (still(me, 'wait')) settle(heard);
   }
   function settle(heard) {
@@ -173,16 +186,21 @@ const Speak = (() => {
     App.render(true);
     if (s.round === 1) sound(audio(s.card, s.scene, 'line'));
   }
-  // 첫 번 결과를 남기고 다음으로
-  function finish() {
+  // 첫 번 결과를 남긴다. 다시 말하기를 하다가 그만둬도 처음에 말한 것은 남아야 다음에 이어서 묻는다
+  function save() {
+    if (s.saved) return;
+    s.saved = true;
     Store.add('say', { card: s.card.id, scene: s.scene, how: s.how, start: s.first ? s.first.start : null, text: s.first ? s.first.text : null, ...(s.fresh ? { new: true, arm: s.arm } : s.extra ? { extra: true } : {}) });
-    s.results.push({ card: s.card, how: s.how, fresh: s.fresh });
-    s.first = null;
+  }
+  function finish() {
+    save();
+    s.results.push({ card: s.card, how: s.how, fresh: s.fresh, cue: s.card.scenes[s.scene][1], text: s.first && s.first.text });
     next();
   }
   function forward() {
     if (s.step === 'look' && s.round === 1) {
       s.first = s.heard;
+      save();
       if (!s.fresh && s.how === 'good') return finish();
       if (s.fresh) return swap();
       s.round = 2;
@@ -216,7 +234,7 @@ const Speak = (() => {
       ? `<section class="card gap"><p role="alert">${MIC[s.trouble] || '소리를 틀 수 없었어요.'}</p><div class="row">${button('다시 하기', 'retry', { main: true })}</div></section>`
       : micView('hear', '상대가 말하고 있어요')}${skip()}`,
     say: () => `${situation()}${micView('on', '말해 보세요<small>다 말했으면 <kbd>스페이스</kbd></small>')}${skip()}`,
-    wait: () => `${situation()}${micView('busy', '받아쓰는 중이에요')}`,
+    wait: () => `${situation()}${micView('busy', WAIT)}`,
 
     look() {
       const { card, heard, now, round } = s;
@@ -227,7 +245,7 @@ const Speak = (() => {
       const off = diff && diff.some(([, ok]) => !ok);
       const other = round === 1 && now === 'miss' && heard.text;
       return `${situation(true)}
-        <section class="said"><p class="sub">내 말${late && `<span>${late}</span>`}</p><div class="pair">${said}${s.rec && heard.text ? play('mine', { src: s.rec, label: '내 목소리 듣기' }) : ''}</div></section>
+        <section class="said"><p class="sub">내 말${late && `<span>${late}</span>`}</p><div class="pair">${said}${s.rec && heard.text ? play('mine', { src: s.rec, label: '내 목소리 듣기' }) : ''}</div>${heard.text && heard.clear === false ? FAINT : ''}</section>
         <section class="card best"><p class="sub">원어민이라면</p><div class="pair"><p lang="en" class="line">${diff
           ? diff.map(([w, ok]) => ok ? esc(w) : `<span class="missed-word">${esc(w)}</span>`).join(' ') : lit(card, line)}</p>${both(audio(card, s.scene, 'line'))}</div>
           ${diff ? `<p class="sub">${off ? '밑줄 친 낱말은 다르게 들렸어요. 다른 말로 했거나 발음이 흐렸던 곳이에요.' : '낱말이 모두 또렷하게 들렸어요.'}</p>` : about(card)}</section>
@@ -250,7 +268,7 @@ const Speak = (() => {
       return `<h1 tabindex="-1">${n ? `표현 ${n}개를 말했어요` : '오늘 할 표현을 다 했어요'}</h1>
         <p class="sub lead">${n ? `처음부터 바로 나온 것은 ${good}개예요. 나머지는 며칠 안에 다른 상황으로 다시 물어볼게요.` : '다음 표현은 내일 다시 나와요.'}</p>
         ${n ? `<section class="card list">${s.results.map(r => `<p><span><strong lang="en">${esc(r.card.key)}</strong> <span class="sub">${esc(r.card.ko)}</span></span><span class="tag ${r.how || 'new'}">${{ good: '바로 나옴', slow: '조금 걸림', miss: '아직' }[r.how] || '새로 배움'}</span></p>`).join('')}</section>` : ''}
-        <div class="row">${button('마치기', 'close', { main: true })}${onward()}${link('AI와 대화하기', 'go', { to: 'talk' })}</div>`;
+        <div class="row">${button('마치기', 'close', { main: true })}${s.results.some(r => r.text) ? link('고쳐 말할 곳 찾기', 'fix') : ''}${onward()}${link('AI와 대화하기', 'go', { to: 'talk' })}</div>`;
     }
   };
   // 배우는 표현과 뜻, 쓰임새, 유래
@@ -272,7 +290,11 @@ const Speak = (() => {
     stage: () => calm(tone()),
     step: () => s && s.step !== 'end' && [s.i / s.list.length, `${s.i + 1} / ${s.list.length}`],
     enter() { if (Store.online) { Store.post('api/warm', {}).catch(() => {}); start(); } else App.show('home', 'replaceState'); },
-    leave() { if (s && s.step !== 'end') logTime('cards'); s = null; Sound.stop(); Mic.close(); },
+    leave() {
+      if (s && s.step === 'look' && s.round === 1) { s.first = s.heard; save(); }
+      if (s && s.step !== 'end') logTime('cards');
+      s = null; Sound.stop(); Mic.close();
+    },
     view: () => s ? views[s.step]() : '',
     key(e) {
       if (e.key !== ' ' && e.key !== 'Enter') return false;
@@ -289,6 +311,7 @@ const Speak = (() => {
       again: ask,
       giveUp() { Sound.stop(); const was = s.step; s.step = 'skip'; if (was === 'say') s.take.stop(); s.rec = null; settle({ text: '', start: null }); },
       showCue() { s.showCue = true; App.render(); },
+      fix() { Talk.fix(s.results.filter(r => r.text).flatMap(r => [{ who: 'ai', text: r.cue }, { who: 'me', text: r.text }])); },
       ahead: Listen.ahead,
       used() { s.now = s.how = s.heard.start <= P.QUICK ? 'good' : 'slow'; App.render(); }
     }
@@ -326,7 +349,7 @@ const Speak = (() => {
     sum += Math.max(0, rec.sec - 45); // 한 단계 45초 제한에 걸린 만큼 더해 준다
     App.render(true);
     try {
-      const h = await Mic.hear(rec);
+      const h = await Mic.hear(rec, { before: t.video ? t.video.title : '' });
       if (t !== mine) return;
       const words = P.words(h.text).length;
       t.takes.push({ text: h.text, words, pauses: h.pauses, wpm: words ? Math.round(words / Math.max(5, h.end - h.start) * 60) : 0, url: Mic.url(rec) });
@@ -364,7 +387,7 @@ const Speak = (() => {
       if (t.step === 'on') return `<h1 tabindex="-1" class="ko">${esc(topic())}</h1>${title()}
         <p class="clock" aria-hidden="true"><span id="left">${LONG[t.round]}</span></p>${micView('on', '막히면 쉬운 말로 돌려서 계속해 보세요')}
         <div class="row">${link('다 말했어요', 'done')}</div>`;
-      if (t.step === 'wait') return `<h1 tabindex="-1" class="ko">${esc(topic())}</h1>${title()}${micView('busy', '받아쓰는 중이에요')}`;
+      if (t.step === 'wait') return `<h1 tabindex="-1" class="ko">${esc(topic())}</h1>${title()}${micView('busy', WAIT)}`;
       const video = t.video ? null : Listen.lately();
       if (t.round === 0) return `<p class="sub">오늘의 이야깃거리</p><h1 tabindex="-1" class="ko">${esc(topic())}</h1>${title()}
         <p class="sub">같은 이야기를 1분 동안 하고, 45초 안에 한 번 더 해요. 두 번째에는 할 말이 이미 있어서 더 빨리 이어져요.</p>${trouble}
@@ -389,8 +412,9 @@ const Speak = (() => {
   });
 
   // ---------- 내 표현 ----------
+  let gone = null; // 방금 뺀 표현. 잘못 눌렀으면 되돌릴 수 있게 한다
   App.add('mine', {
-    leave: Sound.stop,
+    leave() { gone = null; Sound.stop(); },
     view() {
       const state = P.progress(Store.events), cards = Store.cards();
       const known = cards.filter(c => state[c.id]), done = known.filter(c => state[c.id].done), day = P.dayOf(Date.now()), arms = P.arms(state), usd = P.usd(Store.events, Date.now());
@@ -401,7 +425,8 @@ const Speak = (() => {
       const pct = a => `${a.asked}개 가운데 ${a.good}개`;
       return `<div class="book"><header><h1 tabindex="-1">내 표현</h1>
         <dl class="sum"><div><dt>배우는 중</dt><dd>${learning.length}</dd></div><div><dt>졸업</dt><dd>${done.length}</dd></div><div><dt>아직 안 배움</dt><dd>${cards.length - known.length}</dd></div></dl>${link('표현 모두 보기', 'go', { to: 'book' })}</header>
-        <div>${known.length ? '' : '<section class="card"><p>아직 배운 표현이 없어요. 표현 연습을 하면 여기에 쌓여요.</p></section>'}
+        <div>${gone ? `<p class="notice" role="status"><span><strong lang="en">${esc(gone.key)}</strong> 표현을 뺐어요.</span>${link('되돌리기', 'back')}</p>` : ''}
+        ${known.length ? '' : '<section class="card"><p>아직 배운 표현이 없어요. 표현 연습을 하면 여기에 쌓여요.</p></section>'}
         ${learning.length ? list(learning) : ''}
         ${done.length ? `<details class="gap"><summary>졸업한 표현 ${done.length}개</summary>${list(done)}</details>` : ''}
         ${arms.say.asked + arms.hear.asked >= 6 ? `<section class="card gap"><h2>어떻게 배운 것이 더 잘 나왔을까</h2>
@@ -409,9 +434,12 @@ const Speak = (() => {
           <p class="sub">각각 20개쯤 쌓여야 차이를 믿을 만해요.</p></section>` : ''}
         ${usd ? `<p class="sub foot">이번 달 Claude 비용은 약 ${Math.max(usd, 0.01).toFixed(2)}달러예요. 주고받은 글의 양으로 계산한 값이에요.</p>` : ''}</div></div>`;
     },
-    on: { drop(b) { Store.add('drop', { card: b.dataset.card }); App.render(); } }
+    on: {
+      drop(b) { gone = Store.cards().find(c => c.id === b.dataset.card); Store.add('drop', { card: gone.id }); App.render(); App.find('[data-do="back"]').focus(); },
+      back() { Store.add('drop', { card: gone.id, back: true }); gone = null; App.render(); App.find('h1').focus(); }
+    }
   });
 
   // 직접 만든 표현의 유래도 같은 모양으로 보여 주도록 다른 화면에 빌려준다
-  return { tile, extra, retell(video) { handed = video; App.show('story'); }, practice(cards) { group = cards; App.show('cards'); }, micView, openMic, calm, ring, lit, trap, proof, both, MIC, timer: { begin() { since = Date.now(); sum = 0; }, lap, log: logTime } };
+  return { tile, extra, retell(video) { handed = video; App.show('story'); }, practice(cards) { group = cards; App.show('cards'); }, micView, openMic, calm, ring, lit, trap, proof, both, soon, WAIT, FAINT, MIC, timer: { begin() { since = Date.now(); sum = 0; }, lap, log: logTime } };
 })();

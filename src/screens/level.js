@@ -23,7 +23,7 @@ const LevelScreens = (() => {
           const s = samples.find(x => x.level === l.level), mine = now && now.level === l.level;
           return `<div class="level ${mine ? 'mine' : ''}">${play(s.id)}
             <div><h2>${l.level}단계, ${esc(l.name)}</h2><p class="sub">${esc(l.about)}</p></div>
-            <button class="btn ${mine ? 'main' : ''}" data-do="choose" data-level="${l.level}" aria-label="${l.level}단계로 정하기">${mine ? '지금 단계' : '고르기'}</button>
+            <button class="btn ${mine ? 'main' : ''}" data-do="choose" data-level="${l.level}" aria-label="${l.level}단계 ${mine ? '지금 단계' : '고르기'}">${mine ? '지금 단계' : '고르기'}</button>
             <details><summary>무슨 말이었는지 보기</summary><p lang="en">${esc(s.lines[0][1])}</p><p class="sub">${esc(s.ko)}</p></details></div>`;
         }).join('')}</section>`;
     },

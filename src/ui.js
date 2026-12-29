@@ -131,16 +131,39 @@ const App = (() => {
     move.finished.finally(() => { named.forEach(el => { el.style.viewTransitionName = ''; }); if (moving === move) moving = null; });
   }
   // 움직이는 동안에는 브라우저가 단추를 알아보지 못한다. 그때 누른 것은 움직임을 끝낸 뒤에 대신 눌러 준다. 두 번 누르기 버릇으로 누른 것은 뺀다
+  let blind = null; // 누르기 시작할 때의 움직임. 손을 떼기 전에 움직임이 끝나도 브라우저는 그 단추를 누른 것으로 치지 않는다
+  html.addEventListener('pointerdown', () => { blind = moving; }, true);
   html.addEventListener('click', e => {
-    if (!moving || e.target !== html || e.detail > 1) return;
-    moving.finished.then(() => { const el = document.elementFromPoint(e.clientX, e.clientY), b = el && el.closest('[data-do]'); if (b) b.click(); });
-    moving.skipTransition();
+    if (!blind || e.target !== html || e.detail > 1) return;
+    blind.finished.then(() => { const el = document.elementFromPoint(e.clientX, e.clientY), b = el && el.closest('[data-do]'); if (b) b.click(); });
+    blind.skipTransition();
   });
+
+  // ---------- 생각지 못한 잘못 ----------
+  // 화면이 말없이 멈춰 있지 않게, 무슨 일인지 알리고 다시 열 길을 준다. 무엇이 잘못됐는지는 app/data/errors.log 에 남는다
+  const told = new Set();
+  function fall(e) {
+    const why = String((e && e.stack) || e);
+    console.error(e);
+    if (!told.has(why)) { told.add(why); Store.oops(now, why); }
+    try { if (screens[now].leave) screens[now].leave(); } catch { /* 접다가 또 잘못되면 그냥 둔다 */ }
+    Sound.stop();
+    Mic.close();
+    html.dataset.tone = '';
+    root.innerHTML = `<h1 tabindex="-1">잠시 문제가 생겼어요</h1><p class="sub lead" role="alert">지금까지 한 기록은 그대로 있어요. 다시 열면 이어서 할 수 있어요.</p>
+      <div class="row"><button class="btn main" data-do="reload">다시 열기</button></div>`;
+    root.querySelector('h1').focus();
+  }
+  // 인터넷이 끊긴 것이나 브라우저가 소리를 막은 것은 화면마다 따로 알려 주므로 여기서는 우리 코드의 잘못만 본다
+  const ours = e => e instanceof Error && !(e instanceof DOMException) && !/fetch|load failed|network/i.test(e.message);
+  window.addEventListener('error', e => { if (ours(e.error)) fall(e.error); });
+  window.addEventListener('unhandledrejection', e => { if (ours(e.reason)) fall(e.reason); });
 
   document.body.addEventListener('click', e => {
     const b = e.target.closest('[data-do]');
     if (!b || b.disabled) return;
     const to = b.dataset.do;
+    if (to === 'reload') return location.reload();
     if (!Store.online) Sound.unlock();
     if (to === 'clip') return Sound.toggle(b);
     const act = () => { if (to === 'go') show(b.dataset.to); else if (to === 'close') close(); else screens[now].on[to](b); };
@@ -175,6 +198,7 @@ const App = (() => {
     fill(selector, html) { const el = root.querySelector(selector); if (el) { el.innerHTML = html; Sound.paint(); } },
     find: selector => root.querySelector(selector),
     get screen() { return now; },
+    idle: () => place(now) >= 0 && Sound.player.paused, // 메뉴를 보고 있고 소리도 안 나는가
     start() {
       menu = Store.online ? TABS : POCKET;
       tabs.innerHTML = `<i></i>${menu.map(([name, label, pic]) => `<button data-do="go" data-to="${name}">${icon(pic)}<span>${label}</span></button>`).join('')}`;

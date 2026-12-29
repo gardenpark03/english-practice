@@ -21,6 +21,7 @@ const Pocket = (() => {
     return P.weave([P.weave(Object.keys(CARDS.kinds).map(of)), P.weave(on.map(of)), P.weave(rest.map(of))]);
   }
   const now = () => TRACKS.find(t => t.id === mem.now) || lineup()[0];
+  const file = t => `audio/tracks/${t.id}.m4a?v=${Math.round(t.plan.at(-1)[3] * 100)}`; // 음성을 다시 만들면 주소도 달라져서, 휴대폰에 남은 옛 음성과 새 차례표가 어긋나지 않는다
   const tile = (t = now()) => App.tile('listen', name(t), `표현 ${t.cards.length}개, ${Math.round(t.sec / 60)}분. 상대 말을 듣고 속으로 먼저 대답해 보세요. 3초 뒤에 대답이 나와요.`,
     mem.at[t.id] ? '이어 듣기' : '듣기 시작', 'hear', { pic: 'ears', track: t.id });
   function hear(b) { mem.now = b.dataset.track; App.show('ears'); }
@@ -37,7 +38,7 @@ const Pocket = (() => {
     Object.assign(e, { track, i: Math.max(0, track.plan.findLastIndex(r => r[2] <= at + .05)), say: false, t: at, trouble: null });
     mem.now = track.id;
     keep();
-    a.src = `audio/tracks/${track.id}.m4a#t=${at}`;
+    a.src = `${file(track)}#t=${at}`;
     a.playbackRate = a.defaultPlaybackRate = 1;
     a.play().catch(x => { if (e && x.name === 'NotAllowedError') { e.trouble = 'blocked'; App.render(); } });
     App.render();
@@ -153,7 +154,7 @@ const Pocket = (() => {
 
   App.add('book', {
     leave: Sound.stop,
-    view: () => `<div class="head"><h1 tabindex="-1">표현</h1><input type="search" id="find" value="${esc(words)}" placeholder="${CARDS.cards.length}개에서 찾기" aria-label="표현이나 뜻으로 찾기" autocomplete="off" spellcheck="false"></div>
+    view: () => `<div class="head"><h1 tabindex="-1">표현</h1><input type="search" id="find" name="find" value="${esc(words)}" placeholder="${CARDS.cards.length}개에서 찾기" aria-label="표현이나 뜻으로 찾기" autocomplete="off" spellcheck="false"></div>
       <div id="cards">${body()}</div>${note()}`,
     on: {
       hear,
@@ -165,5 +166,5 @@ const Pocket = (() => {
   });
   document.getElementById('app').addEventListener('input', x => { if (x.target.id === 'find') { words = x.target.value; Sound.stop(); App.fill('#cards', body()); } });
 
-  return { tile, hear, note };
+  return { tile, hear, note, lineup, now, file };
 })();

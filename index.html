@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://youglish.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self' https:; frame-src https://www.youtube.com https://youglish.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#ffffff">
@@ -10,8 +11,10 @@
 <meta name="apple-mobile-web-app-title" content="영어 연습">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="src/icon-180.png">
+<meta name="description" content="원어민이 실제로 쓰는 말로 듣기와 말하기를 연습해요.">
+<link rel="preconnect" href="https://i.ytimg.com">
 <link rel="icon" href="src/icon.svg">
-<link rel="stylesheet" href="src/style.css?v=bf30f64b">
+<link rel="stylesheet" href="src/style.css?v=130cf26d">
 </head>
 <body>
 <div id="light" aria-hidden="true"><i></i><i></i></div>
@@ -19,31 +22,32 @@
 <p id="lost" role="alert" hidden>앱이 꺼져 있어요. 바탕 화면의 영어 폴더에서 ‘영어 연습’을 다시 열어 주세요. 그동안의 기록은 다시 열면 저장돼요.</p>
 <header id="bar" hidden></header>
 <nav id="tabs" aria-label="메뉴" hidden></nav>
-<main id="app"></main>
-<script src="src/items.js?v=bf30f64b"></script>
-<script src="src/cards.js?v=bf30f64b"></script>
-<script src="src/videos.js?v=bf30f64b"></script>
-<script src="src/plays.js?v=bf30f64b"></script>
-<script src="src/quiz.js?v=bf30f64b"></script>
-<script src="src/duos.js?v=bf30f64b"></script>
-<script src="src/pods.js?v=bf30f64b"></script>
-<script src="src/episodes.js?v=bf30f64b"></script>
-<script src="src/tracks.js?v=bf30f64b"></script>
-<script src="src/level.js?v=bf30f64b"></script>
-<script src="src/practice.js?v=bf30f64b"></script>
-<script src="src/ui.js?v=bf30f64b"></script>
-<script src="src/store.js?v=bf30f64b"></script>
-<script src="src/sound.js?v=bf30f64b"></script>
-<script src="src/screens/level.js?v=bf30f64b"></script>
-<script src="src/screens/listen.js?v=bf30f64b"></script>
-<script src="src/screens/pods.js?v=bf30f64b"></script>
-<script src="src/screens/duo.js?v=bf30f64b"></script>
-<script src="src/screens/quiz.js?v=bf30f64b"></script>
-<script src="src/screens/ahead.js?v=bf30f64b"></script>
-<script src="src/screens/speak.js?v=bf30f64b"></script>
-<script src="src/screens/plays.js?v=bf30f64b"></script>
-<script src="src/screens/talk.js?v=bf30f64b"></script>
-<script src="src/screens/pocket.js?v=bf30f64b"></script>
-<script src="src/screens/home.js?v=bf30f64b"></script>
+<main id="app"><noscript>자바스크립트가 꺼져 있어요. 브라우저 설정에서 켠 뒤 다시 열어 주세요.</noscript></main>
+<script src="src/items.js?v=130cf26d"></script>
+<script src="src/cards.js?v=130cf26d"></script>
+<script src="src/videos.js?v=130cf26d"></script>
+<script src="src/plays.js?v=130cf26d"></script>
+<script src="src/quiz.js?v=130cf26d"></script>
+<script src="src/duos.js?v=130cf26d"></script>
+<script src="src/pods.js?v=130cf26d"></script>
+<script src="src/episodes.js?v=130cf26d"></script>
+<script src="src/tracks.js?v=130cf26d"></script>
+<script src="src/level.js?v=130cf26d"></script>
+<script src="src/practice.js?v=130cf26d"></script>
+<script src="src/ui.js?v=130cf26d"></script>
+<script src="src/store.js?v=130cf26d"></script>
+<script src="src/sound.js?v=130cf26d"></script>
+<script src="src/screens/level.js?v=130cf26d"></script>
+<script src="src/screens/listen.js?v=130cf26d"></script>
+<script src="src/screens/pods.js?v=130cf26d"></script>
+<script src="src/screens/duo.js?v=130cf26d"></script>
+<script src="src/screens/quiz.js?v=130cf26d"></script>
+<script src="src/screens/ahead.js?v=130cf26d"></script>
+<script src="src/screens/speak.js?v=130cf26d"></script>
+<script src="src/screens/plays.js?v=130cf26d"></script>
+<script src="src/screens/talk.js?v=130cf26d"></script>
+<script src="src/screens/pocket.js?v=130cf26d"></script>
+<script src="src/screens/offline.js?v=130cf26d"></script>
+<script src="src/screens/home.js?v=130cf26d"></script>
 </body>
 </html>

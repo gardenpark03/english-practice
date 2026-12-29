@@ -3,7 +3,7 @@
 // 모두 같은 틀이다: 상대 말을 듣거나 물음을 보고 → 말하고 → 끝난 뒤에 내 말과 원어민의 말을 견준다. 도중에는 고쳐 주지 않는다
 const Plays = (() => {
   const { esc, play, button, link } = App;
-  const { micView, openMic, calm, ring, MIC, timer } = Speak;
+  const { micView, openMic, calm, ring, MIC, WAIT, timer } = Speak;
   const P = Practice;
   const LISTS = { act: PLAYS.acts, pick: PLAYS.picks, word: PLAYS.words, shot: PLAYS.shots, nod: PLAYS.nods, num: QUIZ.nums };
   const SEC = { why: 30, back: 20, word: 30, shot: 40 }; // 시간을 정해 두고 말하는 곳
@@ -52,11 +52,12 @@ const Plays = (() => {
     try { await openMic(); } catch (e) { if (on()) stop(e.message); return false; }
     return on();
   }
-  // 내가 말한다. sec 를 주면 그동안만 듣고 남은 시간을 보여 준다. 짧은 말은 quick 으로 빨리 넘어간다. 녹음을 돌려주고, 그만뒀으면 null
-  async function speak(on, sec, quick) {
+  // 내가 말한다. sec 를 주면 그동안만 듣고 남은 시간을 보여 준다. 짧은 말은 quick 으로 빨리 넘어가고, about 을 주면 문장이 끝난 것 같을 때 넘어간다.
+  // 녹음을 돌려주고, 그만뒀으면 null
+  async function speak(on, { sec = 0, quick = false, about = null } = {}) {
     if (!await mic(on)) return null;
     g.step = 'on';
-    g.take = Mic.record({ ...(sec ? { wait: sec, hush: 8, most: sec } : quick ? { wait: 6, hush: 1.1, most: 12 } : { wait: 10, hush: 2.2, most: 30 }), onLevel: ring });
+    g.take = Mic.record({ ...(sec ? { wait: sec, hush: 8, most: sec } : quick ? { wait: 6, hush: 1.1, most: 12 } : { wait: 12, hush: 3, most: 30, ask: about, enough: h => P.whole(h.text) ? 1.3 : 0 }), onLevel: ring });
     g.sec = sec;
     App.render(!!sec);
     const began = Date.now(), clock = sec && setInterval(() => App.fill('#left', String(Math.max(0, Math.ceil(sec - (Date.now() - began) / 1000)))), 250);
@@ -66,10 +67,10 @@ const Plays = (() => {
     timer.lap();
     return rec;
   }
-  // 받아쓰기는 뒤에서 하고 기다리지 않는다. 그래서 상황극이 끊기지 않고 이어진다
-  function note(rec) {
+  // 받아쓰기는 뒤에서 하고 기다리지 않는다. 그래서 상황극이 끊기지 않고 이어진다. about 은 Mic.hear 에 알려 줄 것
+  function note(rec, about) {
     const it = { text: '', url: rec.spoke ? Mic.url(rec) : '' };
-    it.ready = rec.spoke ? Mic.hear(rec).then(h => { it.text = h.text; }, e => { it.trouble = e.message; }) : null;
+    it.ready = rec.spoke ? Mic.hear(rec, about).then(h => { it.text = h.text; }, e => { it.trouble = e.message; }) : null;
     return it;
   }
   // more 는 기록에 더 남길 것. 받아쓴 글을 보고 정하려면 함수로 준다. 맞장구는 한 판에 여러 개를 하므로 하나씩 남긴다
@@ -121,10 +122,11 @@ const Plays = (() => {
     if (over) finish(on, { round: g.round }); else reply(on);
   }
   async function reply(on) {
-    const rec = await speak(on);
+    const about = { before: g.item.turns[g.i][0] };
+    const rec = await speak(on, { about });
     if (!rec) return;
     if (!rec.spoke && !g.shown) return model();
-    g.said[g.i++] = note(rec);
+    g.said[g.i++] = note(rec, about);
     turn();
   }
   // 말이 안 나오면 원어민의 말을 들려주고 따라 말하게 한다. 그래야 이야기가 이어진다
@@ -154,7 +156,7 @@ const Plays = (() => {
       <h1 tabindex="-1" class="ko" ${g.shown ? 'lang="en"' : ''}>${over ? '마지막 인사예요' : g.shown ? esc(best) : g.hint ? esc(ko) : '힌트 없이 대답해 보세요'}</h1>
       ${g.shown && step !== 'model' ? `<p class="sub">${esc(ko)}</p>` : ''}
       ${g.open ? `<div class="cue"><p lang="en">${esc(cue)}</p></div>` : ''}
-      ${step === 'stuck' ? stuck() : step === 'on' ? micView('on', g.shown ? '따라 말해 보세요<small>다 말했으면 <kbd>스페이스</kbd></small>' : SPEAK) : step === 'wait' ? micView('busy', '받아쓰는 중이에요')
+      ${step === 'stuck' ? stuck() : step === 'on' ? micView('on', g.shown ? '따라 말해 보세요<small>다 말했으면 <kbd>스페이스</kbd></small>' : SPEAK) : step === 'wait' ? micView('busy', WAIT)
         : micView('hear', step === 'model' ? '원어민은 이렇게 말해요' : `${esc(item.who)}의 말이 나오고 있어요`)}
       <div class="row">${step === 'wait' || step === 'stuck' ? '' : `${over || g.shown ? '' : link('모르겠어요', 'model')}${step === 'on' ? link('다시 듣기', 'again') : ''}${g.open || g.shown ? '' : link('상대 말 글로 보기', 'open')}${!over && !g.hint && !g.shown ? link('힌트 보기', 'hint') : ''}`}</div>`;
   }
@@ -165,10 +167,10 @@ const Plays = (() => {
   async function why() {
     const on = run(why);
     Object.assign(g, { said: [], step: 'open' }); // 마이크를 써도 되는지 묻는 창이 떠 있는 동안
-    const rec = await speak(on, SEC.why);
+    const rec = await speak(on, { sec: SEC.why });
     if (!rec) return;
     if (!rec.spoke) return stop('quiet');
-    g.said = [note(rec)];
+    g.said = [note(rec, { before: g.item.ask })];
     back();
   }
   // 고른 쪽에 맞춰 상대가 되묻는다
@@ -176,9 +178,9 @@ const Plays = (() => {
     const on = run(back);
     g.open = false;
     if (!await hear(on, pick(`${g.side}-back`))) return;
-    const rec = await speak(on, SEC.back);
+    const rec = await speak(on, { sec: SEC.back });
     if (!rec) return;
-    g.said[1] = note(rec);
+    g.said[1] = note(rec, { before: g.item[g.side][1] });
     finish(on, { side: g.side });
   }
   function viewPick() {
@@ -198,14 +200,14 @@ const Plays = (() => {
     return `<p class="sub" lang="en">${esc(item.ask)}</p>
       <h1 tabindex="-1" class="ko">${step === 'wait' ? '다 말했어요' : talking || second ? '되물은 말에 대답해 보세요' : `왜 ‘${esc(own[0])}’인가요?`}</h1>
       ${g.open ? `<div class="cue"><p lang="en">${esc(own[1])}</p></div>` : ''}
-      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? clock() + micView('on', KEEP) : micView(...(talking ? ['hear', '상대가 되묻고 있어요'] : ['busy', step === 'wait' ? '받아쓰는 중이에요' : '']))}
+      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? clock() + micView('on', KEEP) : micView(...(talking ? ['hear', '상대가 되묻고 있어요'] : ['busy', step === 'wait' ? WAIT : '']))}
       <div class="row">${second && step === 'on' ? link('다시 듣기', 'again') : ''}${second && !g.open && (talking || step === 'on') ? link('상대 말 글로 보기', 'open') : ''}</div>`;
   }
 
   // ---------- 돌려 말하기, 장면 보고 말하기 ----------
   async function tell() {
     const on = run(tell);
-    const rec = await speak(on, SEC[g.kind]);
+    const rec = await speak(on, { sec: SEC[g.kind] });
     if (!rec) return;
     if (!rec.spoke) return stop('quiet');
     g.said = [note(rec)];
@@ -229,7 +231,7 @@ const Plays = (() => {
     }
     return `<p class="sub">돌려 말하기</p><h1 tabindex="-1">${esc(w.ko)}</h1>
       ${step === 'ready' ? '<p class="sub lead">이 말을 모르는 외국인 친구에게 영어로 설명해 보세요. 아래 낱말은 쓰면 안 돼요.</p>' : ''}${banned(w)}
-      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? clock() + micView('on', KEEP) : step === 'wait' ? micView('busy', '받아쓰는 중이에요') : micView('ready', `누르면 ${SEC.word}초 말하기를 시작해요`, 'tell')}
+      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? clock() + micView('on', KEEP) : step === 'wait' ? micView('busy', WAIT) : micView('ready', `누르면 ${SEC.word}초 말하기를 시작해요`, 'tell')}
       <div class="row">${step === 'ready' ? link('다른 낱말', 'swap') : ''}</div>`;
   }
   const still = s => `https://i.ytimg.com/vi/${s.video}/maxres${s.at}.jpg`;
@@ -242,7 +244,7 @@ const Plays = (() => {
       <div class="row">${button('이 영상 보기', 'watch', { main: true, pic: 'play' })}${link('다른 장면', 'more')}${link('한 번 더 말하기', 'tell')}</div>`;
     return `${frame(s)}<h1 tabindex="-1" class="short">무엇이 보이나요?</h1>
       ${step === 'ready' ? '<p class="sub">누가 어디서 무엇을 하고 있나요? 곧 무슨 일이 생길 것 같나요?</p>' : ''}
-      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? clock() + micView('on', KEEP) : step === 'wait' ? micView('busy', '받아쓰는 중이에요') : micView('ready', `누르면 ${SEC.shot}초 말하기를 시작해요`, 'tell')}
+      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? clock() + micView('on', KEEP) : step === 'wait' ? micView('busy', WAIT) : micView('ready', `누르면 ${SEC.shot}초 말하기를 시작해요`, 'tell')}
       <div class="row">${step === 'ready' ? link('다른 장면', 'other') : ''}</div>`;
   }
 
@@ -252,9 +254,9 @@ const Plays = (() => {
     const on = run(nod);
     Object.assign(g, { open: false, sec: 0 });
     if (!await mic(on) || !await hear(on, `nods/${g.item.id}-cue`)) return;
-    const rec = await speak(on, 0, true);
+    const rec = await speak(on, { quick: true });
     if (!rec) return;
-    g.said[g.i++] = note(rec);
+    g.said[g.i++] = note(rec, { before: g.item.cue });
     if (g.i === MANY.nod) return finish(on);
     g.item = g.list[g.i];
     nod();
@@ -271,7 +273,7 @@ const Plays = (() => {
       ${micView('ready', '누르면 친구의 말이 나와요', 'begin')}<div class="row"></div>`;
     return `<p class="sub">맞장구치기</p><h1 tabindex="-1" class="ko">${step === 'wait' ? '다 받아쳤어요' : step === 'on' ? '뭐라고 받아칠까요?' : '친구의 말이에요'}</h1>
       ${g.open ? `<div class="cue"><p lang="en">${esc(item.cue)}</p></div>` : ''}
-      ${step === 'stuck' ? stuck() : step === 'on' ? micView('on', '바로 말해 보세요<small>말을 마치면 다음 말이 나와요</small>') : step === 'wait' ? micView('busy', '받아쓰는 중이에요') : micView('hear', '친구가 말하고 있어요')}
+      ${step === 'stuck' ? stuck() : step === 'on' ? micView('on', '바로 말해 보세요<small>말을 마치면 다음 말이 나와요</small>') : step === 'wait' ? micView('busy', WAIT) : micView('hear', '친구가 말하고 있어요')}
       <div class="row">${step === 'on' ? `${link('다시 듣기', 'again')}${link('넘어가기', 'done')}` : ''}${!g.open && (step === 'on' || step === 'talk') ? link('친구 말 글로 보기', 'open') : ''}</div>`;
   }
 
@@ -280,10 +282,10 @@ const Plays = (() => {
   const NUM = { big: '큰 수', price: '값', time: '시각', date: '날짜', year: '연도', digits: '번호', part: '분수와 소수' };
   async function count() {
     const on = run(count);
-    const rec = await speak(on, 0, true);
+    const rec = await speak(on, { quick: true });
     if (!rec) return;
     if (!rec.spoke) return stop('quiet');
-    g.said = [note(rec)];
+    g.said = [note(rec, { bare: true })]; // 맞았는지 가리는 곳이라 귀띔하지 않는다
     await finish(on, () => { g.ok = P.digits(g.said[0].text) === P.digits(g.item.show); return { ok: g.ok }; }, g.i === MANY.num - 1);
     if (on() && g.step === 'look') Sound.play(`nums/${g.item.id}`);
   }
@@ -297,7 +299,7 @@ const Plays = (() => {
     return `<p class="sub">숫자 말하기, ${name}</p><h1 tabindex="-1" class="clock fit" style="--n:${x.show.length}">${esc(x.show)}</h1>
       <p class="ko">${esc(x.ko)}</p>
       ${step === 'ready' && !i ? '<p class="sub">영어로 말해 보세요. 숫자만 말해도 되고, 문장을 통째로 말해도 돼요.</p>' : ''}
-      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? micView('on', '영어로 말해 보세요') : step === 'wait' ? micView('busy', '받아쓰는 중이에요') : micView('ready', '누르고 말해 보세요', 'begin')}
+      ${step === 'stuck' || step === 'quiet' ? stuck() : step === 'on' ? micView('on', '영어로 말해 보세요') : step === 'wait' ? micView('busy', WAIT) : micView('ready', '누르고 말해 보세요', 'begin')}
       <div class="row">${step === 'ready' ? link('다른 숫자', 'swap') : ''}</div>`;
   }
 

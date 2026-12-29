@@ -51,6 +51,30 @@
     return shown.map((w, i) => [w, !missed.has(i)]);
   }
 
+  // 다 한 말처럼 보이는가. 받아쓰기는 하다 만 말에도 마침표를 찍어서 마지막 낱말까지 본다. 아리송하면 아니라고 하고 더 기다린다
+  const OPEN = new Set(`a an the and but or so because cause if when while that which who what where how to of in on at for with from by about like than as my your his her its our their this these those i we they you he she it
+    i'm we're they're it's he's she's that's there's is are was were am be been being have has had do does did don't can could will would should might must want need very really just also um uh well maybe actually then`.split(/\s+/));
+  const whole = text => /[.?!]["”’)]*$/.test(text.trim()) && !/(\.\.\.|…)["”’)]*$/.test(text.trim()) && !OPEN.has(plain(text).split(' ').at(-1));
+
+  // 잘못 들려서 고쳐 쓴 말에서 새로 나온 낱말. 잇달아 바뀐 낱말은 한 덩어리로 둔다. 문장을 거의 새로 썼으면 이름만 남긴다. 다음부터 받아쓰기에 귀띔한다
+  //   { t: 'meant', was: 'I like clothes coat.', is: 'I like Claude Code.' } → ['Claude Code']
+  function names(events) {
+    const out = [];
+    for (const e of events) if (e.t === 'meant') {
+      let part = [];
+      const all = compare(e.is, e.was), anew = all.filter(([, ok]) => !ok).length > all.length * 0.6;
+      const name = w => /[A-Z]/.test(w) && !/^I\b/.test(w);
+      const flush = () => { // 이름이 섞였으면 이름만 남긴다. use Claude Code → Claude Code
+        const a = part.findIndex(name), w = (a < 0 ? part : part.slice(a, part.findLastIndex(name) + 1)).join(' ').replace(/^[^\w]+|[^\w]+$/g, '');
+        if (w.length > 2 && w.length < 40 && (a >= 0 || !anew)) out.push(w);
+        part = [];
+      };
+      all.forEach(([w, ok], i) => { if (ok || OPEN.has(plain(w))) flush(); else part.push(i || /.[A-Z]/.test(w) || name((all[1] || [''])[0]) ? w : w.toLowerCase()); if (/[.,!?]$/.test(w)) flush(); }); // 첫 낱말은 이름이 아니어도 대문자다
+      flush();
+    }
+    return [...new Set(out.reverse())].slice(0, 12);
+  }
+
   // 돌려 말하기에서 쓰면 안 되는 말을 찾는다. 활용한 꼴(shake → shaking, plug → plugged, pay → paid)도 같은 말로 본다
   const ODD = {
     draw: 'drew|drawn', find: 'found', forget: 'forgot|forgotten', give: 'gave|given', hide: 'hid|hidden', life: 'lives', light: 'lit', pay: 'paid', seek: 'sought', shake: 'shook|shaken',
@@ -122,9 +146,12 @@
   //   { t: 'say', card, scene, how }                    며칠 뒤 다시 물음
   //   { t: 'say', card, scene, how, extra: true }       골라서 더 연습함. 다시 물을 날은 그대로 둔다
   function progress(events) {
-    const all = {};
+    const all = {}, gone = {};
     for (const e of events) {
-      if (e.t === 'drop') { delete all[e.card]; continue; }
+      if (e.t === 'drop') { // 뺀 표현. back 은 뺀 것을 되돌린 것이라 쌓은 기록도 돌아온다
+        if (!e.back) { gone[e.card] = all[e.card]; delete all[e.card]; } else if (gone[e.card]) all[e.card] = gone[e.card];
+        continue;
+      }
       if (e.t !== 'say') continue;
       const day = dayOf(e.at);
       const s = all[e.card];
@@ -206,5 +233,5 @@
     return out;
   }
 
-  return { GAPS, NEW_PER_DAY, QUICK, GOAL, dayOf, plain, words, digits, uses, compare, judge, slips, progress, weave, turn, order, today, nextScene, armFor, arms, spent, usd, watched };
+  return { GAPS, NEW_PER_DAY, QUICK, GOAL, dayOf, plain, words, digits, uses, compare, whole, names, judge, slips, progress, weave, turn, order, today, nextScene, armFor, arms, spent, usd, watched };
 })());

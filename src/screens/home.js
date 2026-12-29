@@ -20,7 +20,7 @@
   }
   function speaking(sec) {
     return Store.online ? `<section class="part"><div class="head"><h2>말하기</h2>${App.gauge('speak', sec, P.GOAL)}</div>${Speak.tile()}${Speak.extra()}</section>`
-      : `<section class="part"><div class="head"><h2>표현 듣기</h2></div>${Pocket.tile()}</section><section class="part"><div class="head"><h2>더 듣기</h2></div><div class="ways">${MORE.map(([id, pic, name, what]) => App.way(pic, name, what(), 'part', { id })).join('')}</div></section>`;
+      : `<section class="part"><div class="head"><h2>표현 듣기</h2></div>${Pocket.tile()}${Offline.row()}</section><section class="part"><div class="head"><h2>더 듣기</h2></div><div class="ways">${MORE.map(([id, pic, name, what]) => App.way(pic, name, what(), 'part', { id })).join('')}</div></section>`;
   }
   // 듣기의 다른 갈래로 바로 가는 길. 노트북에서는 날짜 옆에 한 줄로, 휴대폰에서는 아래에 하나씩 놓는다
   const MORE = [
@@ -34,11 +34,12 @@
     view() {
       if (!Store.level()) return first() + (FILE ? fileNote : '');
       const { listen, speak } = P.spent(Store.events, P.dayOf(Date.now()));
+      if (Offline.off()) return `<h1 tabindex="-1">${today()}</h1>${Offline.note()}<section class="part gap"><div class="head"><h2>표현 듣기</h2></div>${Pocket.tile()}${Offline.row()}</section>`; // 끊겨 있으면 할 수 있는 것만 보여 준다
       return `<div class="head"><h1 tabindex="-1">${today()}</h1>${Store.online ? `<div class="row more">${MORE.map(([id, pic, name]) => `<button class="link" data-do="part" data-id="${id}">${icon(pic)}${name}</button>`).join('')}</div>` : ''}</div>${FILE ? fileNote : `<div class="today">${listening(listen)}${speaking(speak)}</div>`}`;
     },
-    on: { watch(b) { Listen.start(b.dataset.id); }, ahead: Listen.ahead, focus: Listen.aim, hear: Pocket.hear, part(b) { Listen.go(b.dataset.id); }, news() { Listen.recent(Listen.news().channel); } }
+    on: { watch(b) { Listen.start(b.dataset.id); }, ahead: Listen.ahead, focus: Listen.aim, hear: Pocket.hear, save: Offline.save, part(b) { Listen.go(b.dataset.id); }, news() { Listen.recent(Listen.news().channel); } }
   });
   const fileNote = '<section class="card gap"><h2>‘영어 연습’으로 열어 주세요</h2><p>지금은 파일만 열려 있어서 영상과 말하기를 쓸 수 없어요. 바탕 화면의 영어 폴더에서 ‘영어 연습’을 두 번 누르면 모두 쓸 수 있어요.</p></section>';
 
-  Store.load().then(App.start);
+  Store.load().then(App.start).then(Offline.start);
 })();

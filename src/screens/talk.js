@@ -18,7 +18,10 @@ const Talk = (() => {
   }
 
   // ---------- AI와 대화 ----------
-  let c = null; // { turns: [{ who: 'ai' | 'me', text }], step, open, usd, began, trouble, act }. act 가 있으면 그 상황의 상대가 되어 말한다
+  // c: 지금 하는 대화. { turns: [{ who: 'ai' | 'me', text }], step, open, usd, began, trouble, act, help, typing, was }
+  // step: think 상대가 생각 중 → talk 상대가 말하는 중 → say 내 차례 → wait 받아쓰기. 말이 없으면 quiet, 글로 쓰는 중이면 write, 막히면 stuck
+  // act 가 있으면 그 상황의 상대가 되어 말한다. typing 은 말 대신 글로 하는 대화, was 는 잘못 들려서 고치고 있는 말이다
+  let c = null;
   let scene = null; // 상황극에서 넘겨받은 상황
   const AI = { voice: 'F4', speed: [0.7, 0.7, 0.72, 0.8, 0.9] };
   // 요즘 배우는 표현을 쓸 만한 이야깃거리를 꺼내게 한다
@@ -26,6 +29,16 @@ const Talk = (() => {
     const state = P.progress(Store.events);
     return Store.cards().filter(k => state[k.id] && !state[k.id].done).sort((a, b) => state[b.id].last - state[a.id].last).slice(0, 5).map(k => k.key);
   };
+  // 할 말이 안 떠오를 때 보여 줄 첫머리 셋. 방금 들은 물음에 어울리는 카드로 고른다: 지난 일, 생각, 평소와 앞으로의 일
+  const OPEN = [
+    [/\b(did|was|were|went|happened|yesterday|weekend|today|lately|have you)\b/i, ['ended-up', 'got-back-from', 'was-going-to', 'turned-out', 'used-to', 'ive-been-trying-to']],
+    [/\b(think|feel|like|love|favorite|best|why|sounds?)\b/i, ['id-say', 'depends-on', 'big-fan', 'good-thing-about', 'i-guess', 'seems-like']],
+    [/(?:)/, ['tend-to', 'im-working-on', 'planning-on', 'i-try-to', 'thinking-about', 'hardly-ever']]
+  ];
+  function openers() {
+    const asked = (c.turns.findLast(t => t.who === 'ai') || { text: '' }).text, ids = OPEN.find(([when]) => when.test(asked))[1];
+    return P.turn(ids, c.turns.length + P.dayOf(Date.now())).slice(0, 3).map(id => CARDS.cards.find(k => k.id === id));
+  }
   // 고른 분야. 오늘 먼저 꺼낼 것을 맨 앞에 두고, 날마다 돌아간다
   const topics = () => P.turn(Store.topics(), P.dayOf(Date.now()));
   async function voice(text) {
@@ -33,11 +46,18 @@ const Talk = (() => {
     if (!r.ok) throw new Error('fail');
     return URL.createObjectURL(await r.blob());
   }
+  // 새 걸음을 시작한다. 하던 소리와 녹음은 멈춘다. 돌려주는 함수는 아직 이 걸음을 하는 중인지 알려 준다
+  function run(step) {
+    const mine = c, key = {}, take = c.take;
+    Object.assign(c, { key, step, take: null, trouble: null });
+    Sound.stop();
+    if (take) take.stop();
+    return () => c === mine && mine.key === key;
+  }
 
   // 상대 차례. 글이 나오는 대로 문장마다 소리를 만들어 이어서 튼다
   async function theirs() {
-    const mine = c;
-    Object.assign(c, { step: 'think', trouble: null });
+    const on = run('think');
     App.render();
     const queue = [];
     let wake = () => {}, over = false, text = '', rest = '';
@@ -46,10 +66,10 @@ const Talk = (() => {
       for (let i = 0; ; i++) {
         while (i >= queue.length) { if (over) return; await new Promise(r => { wake = r; }); }
         const url = await queue[i];
-        if (c !== mine) return;
+        if (!on()) return;
         if (c.step === 'think') { c.step = 'talk'; App.render(); }
         await Sound.play('ai', { src: url });
-        if (c !== mine) return;
+        if (!on()) return;
       }
     })();
     speaking.catch(() => {});
@@ -60,7 +80,7 @@ const Talk = (() => {
       let buf = '';
       for (;;) {
         const { value, done } = await reader.read();
-        if (c !== mine) return reader.cancel();
+        if (!on()) return reader.cancel();
         buf += value || '';
         const lines = buf.split('\n');
         buf = lines.pop();
@@ -82,30 +102,55 @@ const Talk = (() => {
     } catch (e) {
       over = true;
       wake();
-      if (c === mine) { c.trouble = e instanceof TypeError ? 'lost' : e.message; c.step = 'stuck'; App.render(); }
+      if (on()) { c.trouble = e instanceof TypeError ? 'lost' : e.message; c.step = 'stuck'; App.render(); }
       return;
     }
-    if (c === mine) ours();
+    if (on()) { if (c.typing) write(); else ours(); }
   }
-  // 내 차례
+  // 내 차례. 문장이 끝난 것 같으면 금방 넘어가고, 말을 고르느라 멈춘 것이면 기다린다
   async function ours() {
-    const mine = c;
+    const on = run('say'), about = { before: (c.turns.at(-1) || {}).text || '' };
     timer.lap();
-    c.step = 'say';
-    c.take = Mic.record({ wait: 15, hush: 2.8, most: 90, onLevel: ring });
+    c.typing = false;
+    try { await openMic(); } catch (e) { if (on()) { c.trouble = e.message; c.step = 'stuck'; App.render(); } return; }
+    if (!on()) return;
+    const take = c.take = Mic.record({ wait: c.help ? 40 : 18, hush: 4, most: 90, onLevel: ring, ask: about, enough: h => P.whole(h.text) ? (P.words(h.text).length > 3 ? 2 : 2.6) : 0 });
     App.render();
-    const rec = await c.take.done;
-    if (!rec || c !== mine || c.step !== 'say') return;
+    const rec = await take.done;
+    if (!rec || !on()) return;
     c.step = 'wait';
     App.render();
     let h = { text: '' };
-    try { if (rec.spoke) h = await Mic.hear(rec); } catch (e) { if (c === mine) { c.trouble = e.message; c.step = 'quiet'; App.render(); } return; }
-    if (c !== mine) return;
-    if (!h.text) { c.step = 'quiet'; return App.render(); }
-    c.turns.push({ who: 'me', text: h.text });
-    c.open = false;
+    try { if (rec.spoke) h = await Mic.hear(rec, about); } catch (e) { if (on()) { c.trouble = e.message; c.step = 'quiet'; App.render(); } return; }
+    if (!on()) return;
+    if (!h.text) { Object.assign(c, { step: 'quiet', help: true }); return App.render(); }
+    answer(h.text, h.clear === false);
+  }
+  // faint 는 주변이 시끄러워서 또렷하게 못 들은 말. Claude 가 잘못 들은 말을 붙잡지 않고 되묻게 한다
+  function answer(text, faint) {
+    c.turns.push({ who: 'me', text, ...(faint ? { faint } : {}) });
+    Object.assign(c, { open: false, help: false, was: '' });
     timer.lap();
     theirs();
+  }
+  // 글로 쓴다. wrong 이면 잘못 들린 내 말과 그 뒤의 대답을 거두고, 그 말을 고치게 한다
+  function write(wrong) {
+    run('write');
+    const at = wrong ? c.turns.findLastIndex(t => t.who === 'me') : -1;
+    c.was = at < 0 ? '' : c.turns[at].text;
+    if (at >= 0) c.turns.length = at;
+    App.render(true);
+    const box = App.find('#write');
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+  }
+  function send() {
+    const text = App.find('#write').value.trim().slice(0, 600), { was } = c;
+    if (!text) return App.find('#write').focus();
+    if (was && was !== text) Store.add('meant', { was, is: text }); // 다음부터 받아쓰기에 귀띔한다
+    if (!was) c.typing = true;
+    answer(text);
   }
   function endTalk() {
     const { turns, usd, began } = c;
@@ -113,7 +158,7 @@ const Talk = (() => {
     if (mine) Store.add('talk', { turns, usd, sec: Math.round((Date.now() - began) / 1000) });
     timer.log('talk');
     c = null;
-    if (mine >= 2) fix(turns); else App.show('home');
+    if (mine) fix(turns); else App.show('home');
   }
 
   App.add('talk', {
@@ -126,11 +171,12 @@ const Talk = (() => {
       if (!await linked()) return App.show('connect', 'replaceState');
       if (App.screen !== 'talk') return;
       Store.post('api/warm', {}).catch(() => {});
-      c = { act, turns: [], step: 'think', open: false, usd: 0, began: Date.now(), trouble: null };
+      c = { act, turns: [], step: 'think', open: false, usd: 0, began: Date.now(), trouble: null, help: false, typing: false, was: '' };
       timer.begin();
       App.render(true);
-      try { await openMic(); } catch (e) { if (c) { c.step = 'stuck'; c.trouble = e.message; App.render(); } return; }
-      if (c) theirs();
+      const mine = c;
+      try { await openMic(); } catch (e) { if (c === mine && !c.turns.length && c.step === 'think') { c.step = 'stuck'; c.trouble = e.message; App.render(); } return; }
+      if (c === mine && c.step === 'think') theirs();
     },
     leave() {
       if (c && c.turns.some(t => t.who === 'me')) Store.add('talk', { turns: c.turns, usd: c.usd, sec: Math.round((Date.now() - c.began) / 1000) });
@@ -139,32 +185,45 @@ const Talk = (() => {
     },
     key(e) {
       if (e.key === 'Escape') return true; // 한창 말하다가 잘못 눌러 닫히지 않게 한다
-      if (c && e.key === ' ' && c.step === 'say') { c.take.stop(); return true; }
+      if (c && e.key === ' ' && c.step === 'say' && c.take) { c.take.stop(); return true; }
     },
     view() {
       const act = c ? c.act : scene, name = act ? act.name : 'AI와 대화';
       const intro = `<h1 tabindex="-1">${esc(name)}</h1><p class="sub lead">${act ? `이번에는 AI가 ${esc(act.who)} 역할이에요. 정해진 말이 없으니 하고 싶은 대로 말해 보세요.` : '고칠 곳은 대화가 끝난 뒤에 한두 개만 알려 줘요. 틀려도 계속 말해 보세요.'}</p>`;
       if (!c) return intro + micView('busy', 'Claude에 연결하는 중이에요');
       const ai = c.turns.findLast(t => t.who === 'ai'), me = c.turns.findLast(t => t.who === 'me');
+      const theirLine = ai && c.step !== 'think' ? `<section class="said"><p class="${c.open ? 'sub' : 'sr'}">상대가 한 말</p>${c.open ? `<p lang="en" class="line">${esc(ai.text)}</p>` : ''}
+          <div class="row">${link('다시 듣기', 'replay')}${c.open ? '' : link('글로 보기', 'open')}</div></section>` : '';
+      if (c.step === 'write') return `<h1 tabindex="-1" class="short"><label for="write">${c.was ? '하려던 말로 고쳐 주세요' : '하고 싶은 말을 영어로 써 주세요'}</label></h1>
+        <p class="sub">${c.was ? '고친 낱말은 기억해 두고, 다음부터 더 잘 알아들을게요.' : '소리 내기 어려운 곳에서는 글로 이어 가도 돼요.'}</p>
+        <div class="write"><textarea id="write" name="write" rows="2" lang="en" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="${esc(openers()[0].key)} …">${esc(c.was)}</textarea></div>
+        <div class="row">${button('보내기', 'send', { main: true })}${button(c.was ? '다시 말하기' : '말로 하기', 'speak', { pic: 'mic' })}</div>
+        ${c.was ? '' : theirLine}${c.was ? '' : `<div class="row">${link('대화 끝내기', 'end')}</div>`}`;
       const mic = { think: ['busy', '상대가 생각하는 중이에요'], talk: ['hear', '상대가 말하고 있어요'], say: ['on', '말해 보세요<small>다 말했으면 <kbd>스페이스</kbd></small>'],
-        wait: ['busy', '받아쓰는 중이에요'], quiet: ['off', '말소리가 안 들렸어요'], stuck: ['off', ''] }[c.step];
+        wait: ['busy', Speak.WAIT], quiet: ['off', '말소리가 안 들렸어요'], stuck: ['off', ''] }[c.step];
       return `${c.turns.length ? `<h1 tabindex="-1" class="sr">${esc(name)}</h1>` : intro}
-        ${me ? `<section class="said mine"><p class="sub">내가 한 말</p><p lang="en">${esc(me.text)}</p></section>` : ''}
-        ${ai && c.step !== 'think' ? `<section class="said"><p class="${c.open ? 'sub' : 'sr'}">상대가 한 말</p>${c.open ? `<p lang="en" class="line">${esc(ai.text)}</p>` : ''}
-          <div class="row">${link('다시 듣기', 'replay')}${c.open ? '' : link('글로 보기', 'open')}</div></section>` : ''}
+        ${me ? `<section class="said mine"><p class="sub">내가 한 말</p><div class="pair"><p lang="en">${esc(me.text)}</p>${c.step === 'wait' ? '' : link('고치기', 'wrong')}</div>${me.faint ? Speak.FAINT : ''}</section>` : ''}
+        ${theirLine}
+        ${c.help && (c.step === 'say' || c.step === 'quiet') ? `<section class="said help"><p class="sub">이렇게 말을 꺼내 보세요</p>${openers().map(k => `<p><strong lang="en">${esc(k.key)} …</strong> <span class="sub">${esc(k.ko)}</span></p>`).join('')}</section>` : ''}
         ${c.trouble ? `<section class="card gap"><p role="alert">${why({ message: c.trouble })}</p><div class="row">${c.trouble === 'signin' ? button('연결 안내 보기', 'go', { main: true, to: 'connect' }) : button('다시 하기', 'again', { main: true })}</div></section>` : micView(...mic)}
-        <div class="row">${c.step === 'quiet' ? button('다시 말하기', 'speak', { main: true }) : ''}${button('대화 끝내기', 'end')}</div>`;
+        <div class="row">${c.step === 'quiet' ? button('다시 말하기', 'speak', { main: true }) : ''}${c.step === 'say' && !c.help ? link('할 말이 안 떠올라요', 'help') : ''}${['say', 'quiet', 'stuck'].includes(c.step) && c.trouble !== 'signin' ? link('글로 쓰기', 'type') : ''}${button('대화 끝내기', 'end')}</div>`;
     },
     on: {
       done() { c.take.stop(); },
-      again() { c.trouble = null; if (c.turns.length && c.turns.at(-1).who === 'ai') ours(); else openMic().then(theirs, e => { if (c) { c.trouble = e.message; App.render(); } }); },
-      speak() { c.trouble = null; ours(); },
-      open() { c.open = true; App.render(); },
+      again() { if (c.turns.length && c.turns.at(-1).who === 'ai') ours(); else openMic().then(theirs, e => { if (c) { c.trouble = e.message; App.render(); } }); },
+      speak() { ours(); },
+      help() { c.help = true; ours(); }, // 보고 생각할 시간을 새로 준다
+      open() { c.open = true; if (c.step === 'write') { const had = App.find('#write').value; write(); App.find('#write').value = had; } else App.render(); },
+      wrong() { write(true); },
+      type() { if (c.turns.length) write(); else { c.typing = true; theirs(); } }, // 마이크를 못 여는 곳에서도 대화할 수 있다
+      send,
       async replay() { // 다시 듣는 동안에는 마이크를 멈췄다가 끝나면 다시 켠다
-        const mine = c, ai = c.turns.findLast(t => t.who === 'ai');
-        if (c.step === 'say') { c.step = 'talk'; c.take.stop(); App.render(); }
+        const writing = c.step === 'write', ai = c.turns.findLast(t => t.who === 'ai');
+        if (writing) { try { await Sound.play('ai', { src: await voice(ai.text) }); } catch { /* 못 만들면 그냥 둔다 */ } return; }
+        const on = run('talk');
+        App.render();
         try { await Sound.play('ai', { src: await voice(ai.text) }); } catch { /* 못 만들면 바로 내 차례로 */ }
-        if (c === mine && c.step === 'talk') ours();
+        if (on()) ours();
       },
       end: endTalk
     }
@@ -199,14 +258,15 @@ const Talk = (() => {
     try { await openMic(); } catch (e) { if (f === mine) { f.trouble = e.message; App.render(); } return; }
     if (f !== mine) return;
     f.step = 'say';
-    f.take = Mic.record({ onLevel: ring });
+    const { card, line } = f.items[f.i], about = { want: line, key: card.key };
+    f.take = Mic.record({ hush: 3.2, onLevel: ring, ask: about, enough: Speak.soon(card) });
     App.render();
     const rec = await f.take.done;
     if (!rec || f !== mine || f.step !== 'say') return;
     f.step = 'wait';
     App.render();
     let h = { text: '', start: null };
-    try { if (rec.spoke) h = await Mic.hear(rec); } catch (e) { if (f === mine) { f.trouble = e.message; f.step = 'try'; App.render(); } return; }
+    try { if (rec.spoke) h = await Mic.hear(rec, about); } catch (e) { if (f === mine) { f.trouble = e.message; f.step = 'try'; App.render(); } return; }
     if (f === mine) reveal(h);
   }
   function reveal(h) {
@@ -252,7 +312,7 @@ const Talk = (() => {
       const mine = `<section class="said"><p class="sub">${korean ? '한국어로 한 말' : '내가 한 말'}</p><p class="line" ${korean ? '' : 'lang="en"'}>${esc(said)}</p></section>`;
       if (f.step !== 'show') return `<h1 tabindex="-1" class="short">${korean ? '영어로 먼저 말해 보세요' : '어떻게 고치면 좋을까요?'}</h1><p class="sub">${esc(hint)}</p>${mine}
         ${f.trouble ? `<p role="alert" class="gap">${why({ message: f.trouble })}</p>` : ''}
-        ${f.step === 'try' ? micView('ready', '눌러서 말해 보세요', 'attempt') : f.step === 'say' ? micView('on', '말해 보세요<small>다 말했으면 <kbd>스페이스</kbd></small>') : micView('busy', '받아쓰는 중이에요')}
+        ${f.step === 'try' ? micView('ready', '눌러서 말해 보세요', 'attempt') : f.step === 'say' ? micView('on', '말해 보세요<small>다 말했으면 <kbd>스페이스</kbd></small>') : micView('busy', Speak.WAIT)}
         <div class="row">${link('바로 보기', 'peek')}</div>`;
       return `<h1 tabindex="-1" class="short">${{ good: '바로 나왔어요', slow: '나왔는데 조금 걸렸어요', miss: '이렇게 말해요' }[f.how]}</h1>${mine}
         ${f.heard.text ? `<section class="said"><p class="sub">다시 한 말</p><p lang="en" class="line">${esc(f.heard.text)}</p></section>` : ''}
@@ -280,7 +340,7 @@ const Talk = (() => {
       return `<h1 tabindex="-1">내가 자주 하는 말로 배우기</h1>
         <p class="sub lead">오늘 있었던 일을 한국어로 1분쯤 말해 보세요. 영어로도 자주 할 만한 말 세 개를 골라 원어민 표현으로 만들어요.</p>
         ${k.trouble ? `<p role="alert" class="gap">${k.trouble === 'quiet' ? '말소리가 안 들렸어요. 다시 말해 보세요.' : why({ message: k.trouble })}</p>` : ''}
-        ${k.step === 'ready' ? micView('ready', '누르고 한국어로 말해 보세요', 'tell') : k.step === 'on' ? micView('on', '누구와 무슨 일이 있었나요?<small>다 말했으면 <kbd>스페이스</kbd></small>') : micView('busy', '받아쓰는 중이에요')}`;
+        ${k.step === 'ready' ? micView('ready', '누르고 한국어로 말해 보세요', 'tell') : k.step === 'on' ? micView('on', '누구와 무슨 일이 있었나요?<small>다 말했으면 <kbd>스페이스</kbd></small>') : micView('busy', Speak.WAIT)}`;
     },
     on: {
       done() { k.take.stop(); },
@@ -297,7 +357,7 @@ const Talk = (() => {
         k.step = 'wait';
         App.render();
         let h = { text: '' };
-        try { if (rec.spoke) h = await Mic.hear(rec, 'ko'); } catch (e) { if (k === mine) Object.assign(k, { step: 'ready', trouble: e.message }); return App.render(); }
+        try { if (rec.spoke) h = await Mic.hear(rec, { lang: 'ko' }); } catch (e) { if (k === mine) Object.assign(k, { step: 'ready', trouble: e.message }); return App.render(); }
         if (k !== mine) return;
         if (!h.text) { Object.assign(k, { step: 'ready', trouble: 'quiet' }); return App.render(); }
         begin('mine', { text: h.text });

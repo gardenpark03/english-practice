@@ -302,7 +302,7 @@ const Listen = (() => {
     Store.post('api/warm', {}).catch(() => {});
     state.lost = null;
     state.turn = Ahead.start({
-      player: () => player, paint, video: videoNow, text: () => state.captions, captions,
+      player: () => player, paint, video: videoNow, title: () => (byId(videoNow()) || {}).title || '', text: () => state.captions, captions,
       quit() { state.turn = null; paint(); if (!state.ended) player.playVideo(); }
     });
     paint();

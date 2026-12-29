@@ -351,8 +351,8 @@ input[type="search"]:focus { outline: 3px solid var(--blue); outline-offset: 1px
 [data-mode="stage"] main > .sub + h1 { margin-top: 10px; }
 [data-mode="stage"] main > h1 + .sub { margin-top: 12px; }
 /* 글과 단추만 있는 화면과 마이크가 있는 화면은 가운데로 모은다 */
-[data-mode="stage"] main:has(> .mic), [data-mode="stage"] main:not(:has(> .card, > .said, > .question, > .under, > .yg)) { text-align: center; }
-[data-mode="stage"] main:has(> .mic) :is(.row, .cue, .pair), [data-mode="stage"] main:not(:has(> .card, > .said, > .question, > .under, > .yg)) .row { justify-content: center; }
+[data-mode="stage"] main:has(> .mic, > .write), [data-mode="stage"] main:not(:has(> .card, > .said, > .question, > .under, > .yg)) { text-align: center; }
+[data-mode="stage"] main:has(> .mic, > .write) :is(.row, .cue, .pair), [data-mode="stage"] main:not(:has(> .card, > .said, > .question, > .under, > .yg)) .row { justify-content: center; }
 
 .mic { flex: 1.15 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-top: 44px; isolation: isolate; }
 .mic p { margin-top: 22px; min-height: 58px; font-size: 19px; line-height: 1.4; font-weight: 600; text-wrap: balance; }
@@ -385,6 +385,19 @@ input[type="search"]:focus { outline: 3px solid var(--blue); outline-offset: 1px
 .said { margin-top: 28px; }
 .said > .sub, .best > .sub:first-child { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 6px; }
 [data-mode="stage"] main:has(> .mic) .said > .sub { justify-content: center; }
+.said.mine .pair { justify-content: center; gap: 6px; }
+.said.mine .link { flex: none; background: none; color: var(--sub); padding-inline: 12px; }
+.said.help p + p { margin-top: 10px; }
+.said.help strong { font-size: 19px; }
+.write { margin-top: 24px; }
+.write textarea { display: block; width: 100%; max-width: 680px; margin-inline: auto; min-height: 96px; padding: 18px 22px; border: 0; border-radius: 24px; background: rgb(255 255 255 / .12); color: inherit; font: inherit; font-size: 20px; line-height: 1.45; field-sizing: content; resize: none; text-align: start; }
+.write textarea::placeholder { color: rgb(255 255 255 / .6); opacity: 1; }
+.write textarea:focus { outline: 3px solid var(--blue); outline-offset: 1px; }
+.late { animation: late .4s 4s backwards; } /* 받아쓰기가 늦을 때만 보이는 말 */
+@keyframes late { from { opacity: 0; } }
+.keep { margin-top: 12px; }
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 16px; padding: 8px 8px 8px 20px; border-radius: 18px; background: var(--fill); }
+.notice:not(:has(button)) { padding: 14px 20px; }
 .pair { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .pair > p { min-width: 0; }
 .said + .card, .cue + .card { margin-top: 24px; }
